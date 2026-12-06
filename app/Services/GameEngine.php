@@ -1,0 +1,1073 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Game;
+use App\Models\GameAction;
+use App\Models\GameEvent;
+use App\Models\GamePlayer;
+use Closure;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Règles du jeu. Le maître du jeu fait avancer la partie (nuit, étapes, vote…),
+ * les joueurs ne font que des choix quand c'est leur tour.
+ *
+ * Toutes les méthodes qui modifient la partie doivent être appelées dans
+ * {@see self::transact()} : la partie est alors verrouillée et rechargée.
+ * Elles renvoient un message d'erreur (?string), null si tout s'est bien passé.
+ */
+class GameEngine
+{
+    public const PHASE_INTRO = 'intro';   // rôles distribués, le village est encore éveillé
+
+    public const PHASE_NIGHT = 'night';
+
+    public const PHASE_DAY = 'day';
+
+    public const PHASE_VOTE = 'vote';
+
+    public const PHASE_TIE = 'tie';       // égalité au vote : le maître tranche
+
+    public const PHASE_HUNTER = 'hunter'; // le chasseur mort tire une dernière balle
+
+    public const PHASE_DUSK = 'dusk';     // fin du jour, avant la nuit suivante
+
+    public const PHASE_ENDED = 'ended';
+
+    // ------------------------------------------------------------------
+    // Transaction
+    // ------------------------------------------------------------------
+
+    public function transact(Game $game, Closure $callback): mixed
+    {
+        return DB::transaction(function () use ($game, $callback) {
+            $locked = Game::lockForUpdate()->findOrFail($game->id);
+            $locked->load(['players.user', 'roles']);
+
+            return $callback($locked);
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Cycle de vie : lancement, nuit, étapes, jour, vote
+    // ------------------------------------------------------------------
+
+    /** Appelé juste après la distribution des rôles. */
+    public function begin(Game $game): void
+    {
+        $game->state = [
+            'witch' => ['life' => true, 'death' => true],
+            'infect_used' => false,
+            'protected' => null,
+            'lovers' => [],
+            'wild_model' => null,
+            'pending_hunters' => [],
+            'powers_lost' => false,
+            'wolf_died' => false,
+            'fox_lost' => false,
+            'steps' => [],
+            'step_index' => 0,
+        ];
+        $game->phase = self::PHASE_INTRO;
+        $game->day_number = 0;
+        $game->save();
+
+        $this->log($game, 'Les rôles sont distribués. Consultez votre carte, puis attendez la tombée de la nuit.');
+    }
+
+    public function beginNight(Game $game): ?string
+    {
+        if (! in_array($game->phase, [self::PHASE_INTRO, self::PHASE_DUSK], true)) {
+            return 'On ne peut pas faire tomber la nuit maintenant.';
+        }
+
+        $game->day_number++;
+        $this->set($game, [
+            'victim' => null, 'victim2' => null, 'victim3' => null,
+            'infected' => null, 'healed' => null, 'poisoned' => null,
+            'forced_victim' => null, 'raven_target' => null,
+        ]);
+        $steps = $this->buildSteps($game);
+        $this->set($game, ['steps' => $steps, 'step_index' => 0]);
+        $game->phase = self::PHASE_NIGHT;
+
+        $this->log($game, "🌙 Nuit {$game->day_number} : le village s'endort.");
+        $this->log($game, "Nuit {$game->day_number} : ".count($steps).' étape(s) à jouer.', GameEvent::MASTER);
+
+        // On saute les étapes qui n'ont aucun sens (ex. amoureux sans Cupidon actif).
+        $index = $this->firstUsefulStep($game, 0);
+        if ($index === null) {
+            $this->resolveNight($game);
+        } else {
+            $this->set($game, 'step_index', $index);
+        }
+
+        $game->save();
+
+        return null;
+    }
+
+    /** Termine l'étape en cours (les choix déjà faits sont appliqués) et réveille le rôle suivant. */
+    public function nextStep(Game $game, ?int $expectedIndex = null): ?string
+    {
+        if ($game->phase !== self::PHASE_NIGHT) {
+            return "Ce n'est pas la nuit.";
+        }
+
+        // Évite de sauter deux étapes si le maître double-clique ou si deux écrans sont ouverts.
+        if ($expectedIndex !== null && $expectedIndex !== $this->get($game, 'step_index', 0)) {
+            return 'Cette étape est déjà passée.';
+        }
+
+        $step = $this->currentStep($game);
+        if ($step === null) {
+            return 'Aucune étape en cours.';
+        }
+
+        $this->finishStep($game, $step);
+
+        $index = $this->firstUsefulStep($game, $this->get($game, 'step_index', 0) + 1);
+        if ($index === null) {
+            $this->resolveNight($game);
+        } else {
+            $this->set($game, 'step_index', $index);
+        }
+
+        $game->save();
+
+        return null;
+    }
+
+    /** Le maître impose la victime des loups (par exemple en cas d'égalité). */
+    public function forceVictim(Game $game, ?int $playerId): ?string
+    {
+        if ($game->phase !== self::PHASE_NIGHT || $this->currentStep($game) !== 'loups') {
+            return "Ce n'est pas le moment de désigner la victime des loups.";
+        }
+
+        if ($playerId !== null) {
+            $target = $game->players->firstWhere('id', $playerId);
+            if (! $target || ! $target->is_alive || $this->isWolf($target)) {
+                return 'Victime invalide.';
+            }
+        }
+
+        $this->set($game, 'forced_victim', $playerId);
+        $game->save();
+
+        return null;
+    }
+
+    public function openVote(Game $game): ?string
+    {
+        if ($game->phase !== self::PHASE_DAY) {
+            return "Le vote s'ouvre après la discussion du jour.";
+        }
+
+        $game->phase = self::PHASE_VOTE;
+        $this->log($game, '🗳️ Le vote du village est ouvert : désignez qui doit être éliminé.');
+        $game->save();
+
+        return null;
+    }
+
+    public function closeVote(Game $game): ?string
+    {
+        if ($game->phase !== self::PHASE_VOTE) {
+            return "Le vote n'est pas ouvert.";
+        }
+
+        $tally = $this->voteTally($game);
+        $this->set($game, 'raven_target', null);
+
+        if ($tally->isEmpty()) {
+            $this->log($game, "Personne n'a voté : personne n'est éliminé.");
+            $game->phase = self::PHASE_DUSK;
+            $game->save();
+
+            return null;
+        }
+
+        $summary = $tally->map(fn (int $votes, int $id) => $this->label($game, $id)." ($votes)")->implode(', ');
+        $this->log($game, "Résultat du vote : $summary.");
+
+        $top = $tally->max();
+        $tied = $tally->filter(fn (int $v) => $v === $top)->keys()->values();
+
+        if ($tied->count() === 1) {
+            $this->lynch($game, $tied->first());
+        } else {
+            $scapegoat = $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'bouc_emissaire');
+            if ($scapegoat) {
+                $this->log($game, "Égalité : le bouc émissaire {$this->label($game, $scapegoat->id)} est désigné.");
+                $this->kill($game, $scapegoat, 'vote');
+                $this->afterDeaths($game, self::PHASE_DUSK);
+            } else {
+                $this->set($game, 'vote_tie', $tied->all());
+                $game->phase = self::PHASE_TIE;
+                $this->log($game, 'Égalité parfaite : le maître du jeu tranche.');
+            }
+        }
+
+        $game->save();
+
+        return null;
+    }
+
+    /** Égalité au vote : le maître choisit qui est éliminé (ou personne). */
+    public function resolveTie(Game $game, ?int $playerId): ?string
+    {
+        if ($game->phase !== self::PHASE_TIE) {
+            return "Il n'y a pas d'égalité à trancher.";
+        }
+
+        $tied = $this->get($game, 'vote_tie', []);
+        if ($playerId !== null && ! in_array($playerId, $tied, true)) {
+            return 'Ce joueur ne fait pas partie des ex æquo.';
+        }
+
+        $this->set($game, 'vote_tie', []);
+
+        if ($playerId === null) {
+            $this->log($game, "Le maître du jeu décide qu'il n'y a pas d'élimination.");
+            $game->phase = self::PHASE_DUSK;
+        } else {
+            $this->lynch($game, $playerId);
+        }
+
+        $game->save();
+
+        return null;
+    }
+
+    /** Le chasseur ne tire pas (ou ne répond plus) : on continue. */
+    public function skipHunter(Game $game): ?string
+    {
+        if ($game->phase !== self::PHASE_HUNTER) {
+            return 'Aucun chasseur ne doit tirer.';
+        }
+
+        $pending = $this->get($game, 'pending_hunters', []);
+        array_shift($pending);
+        $this->set($game, 'pending_hunters', $pending);
+        $this->log($game, 'Le chasseur renonce à tirer.');
+        $this->afterDeaths($game, $this->get($game, 'return_to', self::PHASE_DAY));
+        $game->save();
+
+        return null;
+    }
+
+    /** Élimination manuelle (rôles que le site ne gère pas : chevalier, servante…). */
+    public function eliminate(Game $game, int $playerId): ?string
+    {
+        $player = $game->players->firstWhere('id', $playerId);
+        if (! $game->isOngoing() || ! $player || ! $player->is_alive) {
+            return 'Joueur introuvable ou déjà éliminé.';
+        }
+
+        $this->log($game, "Le maître du jeu élimine {$this->label($game, $player->id)}.", GameEvent::MASTER);
+        $this->kill($game, $player, 'maitre');
+        $this->afterDeaths($game, $game->phase === self::PHASE_HUNTER ? $this->get($game, 'return_to', self::PHASE_DAY) : $game->phase);
+        $game->save();
+
+        return null;
+    }
+
+    public function revive(Game $game, int $playerId): ?string
+    {
+        $player = $game->players->firstWhere('id', $playerId);
+        if (! $game->isOngoing() || ! $player || $player->is_alive) {
+            return 'Joueur introuvable ou déjà en vie.';
+        }
+
+        $player->is_alive = true;
+        $player->save();
+        $this->log($game, "Le maître du jeu ressuscite {$this->label($game, $player->id)}.", GameEvent::MASTER);
+        $this->log($game, "✨ {$this->label($game, $player->id)} revient dans la partie.");
+        $game->save();
+
+        return null;
+    }
+
+    public function endGame(Game $game, ?string $winner = 'maitre'): ?string
+    {
+        if (! $game->isOngoing()) {
+            return 'La partie est déjà terminée.';
+        }
+
+        $this->finish($game, $winner ?? 'maitre');
+        $game->save();
+
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Choix des joueurs
+    // ------------------------------------------------------------------
+
+    /** @param array<string, mixed> $input */
+    public function submit(Game $game, GamePlayer $me, array $input): ?string
+    {
+        if (! $game->isOngoing()) {
+            return "La partie n'est pas en cours.";
+        }
+
+        $error = match ($game->phase) {
+            self::PHASE_NIGHT => $this->submitNight($game, $me, $input),
+            self::PHASE_VOTE => $this->submitVote($game, $me, $input),
+            self::PHASE_HUNTER => $this->submitHunter($game, $me, $input),
+            default => "Ce n'est pas le moment de jouer.",
+        };
+
+        if ($error === null) {
+            $game->save();
+        }
+
+        return $error;
+    }
+
+    private function submitNight(Game $game, GamePlayer $me, array $in): ?string
+    {
+        $step = $this->currentStep($game);
+        if ($step === null || ! $this->isActive($game, $step, $me)) {
+            return "Ce n'est pas ton tour de jouer.";
+        }
+
+        $kind = config("loupgarou.night_steps.$step.kind");
+        $attributes = ['target_id' => null, 'target2_id' => null, 'data' => null];
+
+        switch ($kind) {
+            case 'pick_one':
+            case 'wolves':
+                $target = $this->options($game, $step, $me)->firstWhere('id', (int) ($in['target'] ?? 0));
+                if (! $target) {
+                    return 'Choix invalide.';
+                }
+                $attributes['target_id'] = $target->id;
+                if ($step === 'voyante') {
+                    $attributes['data'] = ['role' => $target->role];
+                } elseif ($step === 'renard') {
+                    $attributes['data'] = ['wolf' => $this->foxSniff($game, $target)];
+                }
+                break;
+
+            case 'pick_two':
+                $options = $this->options($game, $step, $me);
+                $ids = collect((array) ($in['targets'] ?? []))->map(fn ($id) => (int) $id)->unique()->values();
+                $needed = min(2, $options->count());
+                if ($ids->count() !== $needed || $ids->diff($options->pluck('id'))->isNotEmpty()) {
+                    return "Choisis exactement $needed joueur(s).";
+                }
+                $attributes['target_id'] = $ids[0];
+                $attributes['target2_id'] = $ids[1] ?? null;
+                break;
+
+            case 'camp':
+                if (! in_array($in['camp'] ?? null, ['village', 'loups'], true)) {
+                    return 'Choisis le village ou les loups.';
+                }
+                $attributes['data'] = ['camp' => $in['camp']];
+                break;
+
+            case 'infect':
+                $attributes['data'] = ['infect' => ($in['infect'] ?? '0') === '1'];
+                break;
+
+            case 'witch':
+                $victims = $this->victims($game)->pluck('id');
+                $state = $this->get($game, 'witch');
+                $heal = isset($in['heal']) && $in['heal'] !== '' ? (int) $in['heal'] : null;
+                $poison = isset($in['poison']) && $in['poison'] !== '' ? (int) $in['poison'] : null;
+
+                if ($heal !== null && (! $state['life'] || ! $victims->contains($heal))) {
+                    return 'Tu ne peux pas sauver ce joueur.';
+                }
+                if ($poison !== null) {
+                    $victim = $game->players->firstWhere('id', $poison);
+                    if (! $state['death'] || ! $victim || ! $victim->is_alive) {
+                        return 'Tu ne peux pas empoisonner ce joueur.';
+                    }
+                }
+                $attributes['data'] = ['heal' => $heal, 'poison' => $poison];
+                break;
+
+            default:
+                return 'Rien à décider pour cette étape.';
+        }
+
+        $this->saveAction($game, $me, $step, $attributes);
+
+        return null;
+    }
+
+    private function submitVote(Game $game, GamePlayer $me, array $in): ?string
+    {
+        if (! $this->canVote($me)) {
+            return 'Tu ne peux pas voter.';
+        }
+
+        $target = $game->players->firstWhere('id', (int) ($in['target'] ?? 0));
+        if (! $target || ! $target->is_alive || $target->id === $me->id) {
+            return 'Vote invalide.';
+        }
+
+        $this->saveAction($game, $me, 'vote', ['target_id' => $target->id, 'target2_id' => null, 'data' => null]);
+
+        return null;
+    }
+
+    private function submitHunter(Game $game, GamePlayer $me, array $in): ?string
+    {
+        $hunterId = $this->pendingHunter($game)?->id;
+        if ($hunterId === null || $hunterId !== $me->id) {
+            return "Ce n'est pas à toi de tirer.";
+        }
+
+        $target = $game->players->firstWhere('id', (int) ($in['target'] ?? 0));
+        if (! $target || ! $target->is_alive || $target->id === $me->id) {
+            return 'Cible invalide.';
+        }
+
+        $pending = $this->get($game, 'pending_hunters', []);
+        array_shift($pending);
+        $this->set($game, 'pending_hunters', $pending);
+
+        $this->log($game, "🏹 Le chasseur tire sur {$this->label($game, $target->id)} !");
+        $this->kill($game, $target, 'chasseur');
+        $this->afterDeaths($game, $this->get($game, 'return_to', self::PHASE_DAY));
+
+        return null;
+    }
+
+    private function saveAction(Game $game, GamePlayer $actor, string $step, array $attributes): void
+    {
+        GameAction::updateOrCreate(
+            ['game_id' => $game->id, 'game_player_id' => $actor->id, 'night' => $game->day_number, 'step' => $step],
+            $attributes,
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Étapes de la nuit
+    // ------------------------------------------------------------------
+
+    /** @return array<int, string> */
+    private function buildSteps(Game $game): array
+    {
+        $present = $game->roles->pluck('count', 'role');
+        $steps = [];
+
+        foreach (config('loupgarou.night_steps') as $key => $def) {
+            if ($def['when'] === 'first' && (int) $game->day_number !== 1) {
+                continue;
+            }
+            if ($def['when'] === 'even' && $game->day_number % 2 !== 0) {
+                continue;
+            }
+
+            $needs = $def['requires'] ?? ($def['actors'] === 'wolves' ? null : $def['actors']);
+            if ($needs !== null && ! $present->has($needs)) {
+                continue;
+            }
+
+            $steps[] = $key;
+        }
+
+        return $steps;
+    }
+
+    private function firstUsefulStep(Game $game, int $from): ?int
+    {
+        $steps = $this->get($game, 'steps', []);
+
+        for ($i = $from; $i < count($steps); $i++) {
+            // Les amoureux ne se réveillent que si Cupidon en a désigné.
+            if ($steps[$i] === 'amoureux' && empty($this->get($game, 'lovers', []))) {
+                continue;
+            }
+
+            return $i;
+        }
+
+        return null;
+    }
+
+    public function currentStep(Game $game): ?string
+    {
+        if ($game->phase !== self::PHASE_NIGHT) {
+            return null;
+        }
+
+        return $this->get($game, 'steps', [])[$this->get($game, 'step_index', 0)] ?? null;
+    }
+
+    /** Étape suivante (pour annoncer au maître ce qui vient après). */
+    public function upcomingStep(Game $game): ?string
+    {
+        $index = $this->firstUsefulStep($game, $this->get($game, 'step_index', 0) + 1);
+
+        return $index === null ? null : $this->get($game, 'steps')[$index];
+    }
+
+    /** Joueurs concernés par une étape, vivants ou non (le maître joue le jeu même si le rôle est mort). */
+    public function stepActors(Game $game, string $step): Collection
+    {
+        $actors = config("loupgarou.night_steps.$step.actors");
+
+        return match ($actors) {
+            'wolves' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive && $this->isWolf($p))->values(),
+            'lovers' => $game->players->whereIn('id', $this->get($game, 'lovers', []))->values(),
+            default => $game->players->where('role', $actors)->values(),
+        };
+    }
+
+    /** Joueurs qui doivent encore faire un choix à cette étape. */
+    public function isActive(Game $game, string $step, GamePlayer $p): bool
+    {
+        return $this->stepActors($game, $step)->contains('id', $p->id) && $this->canAct($game, $step, $p);
+    }
+
+    private function canAct(Game $game, string $step, GamePlayer $p): bool
+    {
+        if (! $p->is_alive) {
+            return false;
+        }
+
+        $def = config("loupgarou.night_steps.$step");
+        if (($def['power'] ?? false) && $this->get($game, 'powers_lost', false)) {
+            return false;
+        }
+
+        return match ($step) {
+            'enfant_sauvage' => $this->get($game, 'wild_model') === null && $this->options($game, $step, $p)->isNotEmpty(),
+            'chien_loup' => $p->flag('camp') === null,
+            'cupidon' => empty($this->get($game, 'lovers', [])),
+            'amoureux', 'freres', 'soeurs' => false,
+            'renard' => ! $this->get($game, 'fox_lost', false),
+            'grand_mechant_loup' => ! $this->get($game, 'wolf_died', false) && $this->get($game, 'victim') !== null,
+            'infect_pere_des_loups' => ! $this->get($game, 'infect_used', false) && $this->get($game, 'victim') !== null,
+            'loup_blanc', 'joueur_de_flute' => $this->options($game, $step, $p)->isNotEmpty(),
+            'sorciere' => $this->get($game, 'witch.death', false) || ($this->get($game, 'witch.life', false) && $this->victims($game)->isNotEmpty()),
+            default => true,
+        };
+    }
+
+    /** Cibles possibles pour une étape de type « choisir un joueur ». */
+    public function options(Game $game, string $step, GamePlayer $actor): Collection
+    {
+        $alive = $game->players->filter(fn (GamePlayer $p) => $p->is_alive);
+
+        $filtered = match ($step) {
+            'cupidon' => $alive,
+            'salvateur' => $alive->reject(fn (GamePlayer $p) => $p->id === $this->get($game, 'protected')),
+            'loups' => $alive->reject(fn (GamePlayer $p) => $this->isWolf($p)),
+            'grand_mechant_loup' => $alive->reject(fn (GamePlayer $p) => $this->isWolf($p) || $p->id === $this->get($game, 'victim')),
+            'loup_blanc' => $alive->filter(fn (GamePlayer $p) => $this->isWolf($p) && $p->id !== $actor->id),
+            'joueur_de_flute' => $alive->reject(fn (GamePlayer $p) => $p->id === $actor->id || $p->flag('charmed')),
+            default => $alive->reject(fn (GamePlayer $p) => $p->id === $actor->id),
+        };
+
+        return $filtered->values();
+    }
+
+    /** Joueurs attaqués cette nuit et pas encore sauvés (ce que voit la sorcière). */
+    public function victims(Game $game): Collection
+    {
+        $ids = collect([$this->get($game, 'victim'), $this->get($game, 'victim2')])
+            ->filter()
+            ->reject(fn ($id) => $id === $this->get($game, 'infected'));
+
+        return $game->players->whereIn('id', $ids)->values();
+    }
+
+    /** @return Collection<int, GameAction> indexées par joueur */
+    public function actionsOf(Game $game, string $step, ?int $night = null): Collection
+    {
+        return GameAction::where('game_id', $game->id)
+            ->where('night', $night ?? $game->day_number)
+            ->where('step', $step)
+            ->get()
+            ->keyBy('game_player_id');
+    }
+
+    /** @return Collection<int, int> victime => nombre de voix des loups */
+    public function wolfTally(Game $game): Collection
+    {
+        $wolves = $game->players->filter(fn (GamePlayer $p) => $p->is_alive && $this->isWolf($p))->pluck('id');
+
+        return $this->actionsOf($game, 'loups')
+            ->filter(fn (GameAction $a) => $wolves->contains($a->game_player_id) && $a->target_id)
+            ->countBy('target_id')
+            ->sortDesc();
+    }
+
+    private function finishStep(Game $game, string $step): void
+    {
+        $actions = $this->actionsOf($game, $step);
+
+        switch ($step) {
+            case 'enfant_sauvage':
+                if ($id = $actions->first()?->target_id) {
+                    $this->set($game, 'wild_model', $id);
+                    $this->log($game, "L'enfant sauvage a choisi {$this->label($game, $id)} comme modèle.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'chien_loup':
+                foreach ($actions as $action) {
+                    $camp = $action->data['camp'] ?? null;
+                    $dog = $game->players->firstWhere('id', $action->game_player_id);
+                    if ($dog && $camp) {
+                        $dog->setFlag('camp', $camp);
+                        $dog->setFlag('wolf', $camp === 'loups');
+                        $dog->save();
+                        $this->log($game, "Le chien-loup rejoint : $camp.", GameEvent::MASTER);
+                    }
+                }
+                break;
+
+            case 'cupidon':
+                $action = $actions->first();
+                if ($action && $action->target_id && $action->target2_id) {
+                    $this->set($game, 'lovers', [$action->target_id, $action->target2_id]);
+                    $this->log($game, "Amoureux : {$this->label($game, $action->target_id)} et {$this->label($game, $action->target2_id)}.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'salvateur':
+                $id = $actions->first()?->target_id;
+                $this->set($game, 'protected', $id);
+                if ($id) {
+                    $this->log($game, "Le salvateur protège {$this->label($game, $id)}.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'renard':
+                if ($actions->first() && ! ($actions->first()->data['wolf'] ?? true)) {
+                    $this->set($game, 'fox_lost', true);
+                    $this->log($game, 'Pas de loup dans le groupe flairé : le renard perd son pouvoir.', GameEvent::MASTER);
+                }
+                break;
+
+            case 'loups':
+                $this->finishWolves($game);
+                break;
+
+            case 'grand_mechant_loup':
+                if ($id = $actions->first()?->target_id) {
+                    $this->set($game, 'victim2', $id);
+                    $this->log($game, "Seconde victime : {$this->label($game, $id)}.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'infect_pere_des_loups':
+                if ($actions->first()?->data['infect'] ?? false) {
+                    $victim = $game->players->firstWhere('id', $this->get($game, 'victim'));
+                    if ($victim && $victim->is_alive) {
+                        $victim->setFlag('wolf', true);
+                        $victim->setFlag('infected', true);
+                        $victim->save();
+                        $this->set($game, ['infected' => $victim->id, 'infect_used' => true]);
+                        $this->log($game, "{$this->label($game, $victim->id)} est infecté : il devient loup-garou.", GameEvent::MASTER);
+                    }
+                }
+                break;
+
+            case 'loup_blanc':
+                if ($id = $actions->first()?->target_id) {
+                    $this->set($game, 'victim3', $id);
+                    $this->log($game, "Le loup blanc dévore {$this->label($game, $id)}.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'sorciere':
+                $data = $actions->first()?->data ?? [];
+                $witch = $this->get($game, 'witch');
+                if (! empty($data['heal']) && $witch['life']) {
+                    $this->set($game, 'healed', $data['heal']);
+                    $witch['life'] = false;
+                    $this->log($game, "La sorcière sauve {$this->label($game, $data['heal'])}.", GameEvent::MASTER);
+                }
+                if (! empty($data['poison']) && $witch['death']) {
+                    $this->set($game, 'poisoned', $data['poison']);
+                    $witch['death'] = false;
+                    $this->log($game, "La sorcière empoisonne {$this->label($game, $data['poison'])}.", GameEvent::MASTER);
+                }
+                $this->set($game, 'witch', $witch);
+                break;
+
+            case 'corbeau':
+                if ($id = $actions->first()?->target_id) {
+                    $this->set($game, 'raven_target', $id);
+                    $this->log($game, "Le corbeau désigne {$this->label($game, $id)}.", GameEvent::MASTER);
+                }
+                break;
+
+            case 'joueur_de_flute':
+                foreach ($actions->first() ? [$actions->first()->target_id, $actions->first()->target2_id] : [] as $id) {
+                    $charmed = $game->players->firstWhere('id', $id);
+                    if ($charmed) {
+                        $charmed->setFlag('charmed', true);
+                        $charmed->save();
+                        $this->log($game, "{$this->label($game, $id)} est envoûté.", GameEvent::MASTER);
+                    }
+                }
+                break;
+        }
+    }
+
+    private function finishWolves(Game $game): void
+    {
+        $tally = $this->wolfTally($game);
+        $forced = $this->get($game, 'forced_victim');
+        $victim = null;
+
+        if ($forced && $game->players->firstWhere('id', $forced)?->is_alive) {
+            $victim = $forced;
+        } elseif ($tally->isNotEmpty()) {
+            $top = $tally->max();
+            $leaders = $tally->filter(fn (int $n) => $n === $top)->keys();
+            $victim = $leaders->count() > 1 ? $leaders->random() : $leaders->first();
+            if ($leaders->count() > 1) {
+                $this->log($game, 'Égalité chez les loups : victime tirée au sort.', GameEvent::MASTER);
+            }
+        } else {
+            $this->log($game, "Les loups n'ont désigné personne.", GameEvent::MASTER);
+        }
+
+        $this->set($game, 'victim', $victim);
+        if ($victim) {
+            $this->log($game, "Les loups dévorent {$this->label($game, $victim)}.", GameEvent::MASTER);
+        }
+    }
+
+    private function foxSniff(Game $game, GamePlayer $target): bool
+    {
+        $group = array_merge([$target->id], $this->neighbors($game, $target));
+
+        return $game->players->whereIn('id', $group)->contains(fn (GamePlayer $p) => $this->isWolf($p));
+    }
+
+    /** @return array<int, int> ids des voisins vivants (gauche, droite) */
+    public function neighbors(Game $game, GamePlayer $player): array
+    {
+        $ring = $game->players->filter(fn (GamePlayer $p) => $p->is_alive || $p->id === $player->id)->values();
+        $count = $ring->count();
+        $at = $ring->search(fn (GamePlayer $p) => $p->id === $player->id);
+
+        if ($at === false || $count < 2) {
+            return [];
+        }
+
+        return array_values(array_unique([
+            $ring[($at - 1 + $count) % $count]->id,
+            $ring[($at + 1) % $count]->id,
+        ]));
+    }
+
+    // ------------------------------------------------------------------
+    // Le jour se lève
+    // ------------------------------------------------------------------
+
+    private function resolveNight(Game $game): void
+    {
+        $game->phase = self::PHASE_DAY;
+        $this->log($game, "☀️ Le jour se lève sur le village (jour {$game->day_number}).");
+
+        $protected = $this->get($game, 'protected');
+        $healed = $this->get($game, 'healed');
+        $infected = $this->get($game, 'infected');
+        $deaths = 0;
+
+        $attacks = collect([
+            ['id' => $this->get($game, 'victim'), 'cause' => 'loups'],
+            ['id' => $this->get($game, 'victim2'), 'cause' => 'loups'],
+            ['id' => $this->get($game, 'victim3'), 'cause' => 'loup_blanc'],
+        ])->filter(fn ($a) => $a['id'])->unique('id');
+
+        foreach ($attacks as $attack) {
+            $p = $game->players->firstWhere('id', $attack['id']);
+            if (! $p || ! $p->is_alive) {
+                continue;
+            }
+
+            if ($p->id === $infected) {
+                continue; // devenu loup, il survit
+            }
+            if ($p->id === $protected) {
+                $this->log($game, "{$this->label($game, $p->id)} était protégé par le salvateur.", GameEvent::MASTER);
+
+                continue;
+            }
+            if ($p->id === $healed) {
+                continue; // déjà consigné au moment de la potion
+            }
+            if ($p->role === 'ancien' && ! $p->flag('ancien_hit') && $attack['cause'] === 'loups') {
+                $p->setFlag('ancien_hit', true);
+                $p->save();
+                $this->log($game, "L'ancien {$this->label($game, $p->id)} survit à l'attaque des loups.", GameEvent::MASTER);
+
+                continue;
+            }
+
+            $deaths += (int) $this->kill($game, $p, $attack['cause']);
+        }
+
+        if ($poisoned = $game->players->firstWhere('id', $this->get($game, 'poisoned'))) {
+            $deaths += (int) $this->kill($game, $poisoned, 'sorciere');
+        }
+
+        if ($deaths === 0) {
+            $this->log($game, "Personne n'est mort cette nuit.");
+        }
+
+        $bear = $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'montreur_d_ours');
+        if ($bear) {
+            $near = $game->players->whereIn('id', $this->neighbors($game, $bear));
+            if ($near->contains(fn (GamePlayer $p) => $this->isWolf($p))) {
+                $this->log($game, "🐻 L'ours grogne : un voisin du montreur d'ours est un loup-garou !");
+            }
+        }
+
+        $raven = $game->players->firstWhere('id', $this->get($game, 'raven_target'));
+        if ($raven && $raven->is_alive) {
+            $this->log($game, "🐦‍⬛ Le corbeau a désigné {$this->label($game, $raven->id)} : 2 voix en plus au prochain vote.");
+        }
+
+        $this->afterDeaths($game, self::PHASE_DAY);
+    }
+
+    // ------------------------------------------------------------------
+    // Morts, vote, victoire
+    // ------------------------------------------------------------------
+
+    private function lynch(Game $game, int $playerId): void
+    {
+        $player = $game->players->firstWhere('id', $playerId);
+        if (! $player || ! $player->is_alive) {
+            $game->phase = self::PHASE_DUSK;
+
+            return;
+        }
+
+        if ($player->role === 'idiot_du_village' && ! $player->flag('no_vote')) {
+            $player->setFlag('no_vote', true);
+            $player->save();
+            $this->log($game, "🤪 {$this->label($game, $player->id)} est l'idiot du village : il survit mais ne pourra plus voter.");
+            $game->phase = self::PHASE_DUSK;
+
+            return;
+        }
+
+        $this->log($game, "Le village élimine {$this->label($game, $player->id)}.");
+        $this->kill($game, $player, 'vote');
+        $this->afterDeaths($game, self::PHASE_DUSK);
+    }
+
+    /** Tue un joueur et applique les conséquences (amoureux, chasseur, modèle…). */
+    private function kill(Game $game, GamePlayer $player, string $cause): bool
+    {
+        if (! $player->is_alive) {
+            return false;
+        }
+
+        $player->is_alive = false;
+        $player->save();
+
+        $name = $this->label($game, $player->id);
+        $this->log($game, "☠️ $name est mort(e). Il/elle était {$player->role_icon} {$player->role_label}.");
+
+        if ($this->isWolf($player)) {
+            $this->set($game, 'wolf_died', true);
+        }
+
+        if ($player->role === 'chasseur') {
+            $this->set($game, 'pending_hunters', array_merge($this->get($game, 'pending_hunters', []), [$player->id]));
+        }
+
+        if ($player->role === 'ancien' && $cause === 'vote') {
+            $this->set($game, 'powers_lost', true);
+            $this->log($game, "👴 L'ancien est mort par le vote : les villageois perdent leurs pouvoirs.");
+        }
+
+        if ($player->role === 'ange' && (int) $game->day_number === 1 && in_array($cause, ['vote', 'loups', 'sorciere', 'loup_blanc'], true)) {
+            $this->set($game, 'solo_winner', 'ange');
+        }
+        if ($player->role === 'bouffon' && $cause === 'vote') {
+            $this->set($game, 'solo_winner', 'bouffon');
+        }
+
+        if ($player->id === $this->get($game, 'wild_model')) {
+            $child = $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'enfant_sauvage');
+            if ($child && ! $this->isWolf($child)) {
+                $child->setFlag('wolf', true);
+                $child->save();
+                $this->log($game, 'Le modèle est mort : tu deviens loup-garou.', GameEvent::PLAYER, $child->id);
+                $this->log($game, "L'enfant sauvage devient loup-garou.", GameEvent::MASTER);
+            }
+        }
+
+        $lovers = $this->get($game, 'lovers', []);
+        if (in_array($player->id, $lovers, true)) {
+            $partnerId = collect($lovers)->first(fn ($id) => $id !== $player->id);
+            $partner = $game->players->firstWhere('id', $partnerId);
+            if ($partner && $partner->is_alive) {
+                $this->log($game, "💔 {$this->label($game, $partner->id)} meurt de chagrin.");
+                $this->kill($game, $partner, 'amour');
+            }
+        }
+
+        return true;
+    }
+
+    /** Après une ou plusieurs morts : fin de partie ? chasseur à faire tirer ? sinon on reprend. */
+    private function afterDeaths(Game $game, string $returnTo): void
+    {
+        if ($winner = $this->checkWin($game)) {
+            $this->finish($game, $winner);
+
+            return;
+        }
+
+        if ($this->pendingHunter($game)) {
+            if ($game->phase !== self::PHASE_HUNTER) {
+                $this->set($game, 'return_to', $returnTo);
+            }
+            $game->phase = self::PHASE_HUNTER;
+
+            return;
+        }
+
+        $game->phase = $returnTo;
+    }
+
+    public function pendingHunter(Game $game): ?GamePlayer
+    {
+        $id = $this->get($game, 'pending_hunters', [])[0] ?? null;
+
+        return $id ? $game->players->firstWhere('id', $id) : null;
+    }
+
+    public function checkWin(Game $game): ?string
+    {
+        if ($solo = $this->get($game, 'solo_winner')) {
+            return $solo;
+        }
+
+        $alive = $game->players->filter(fn (GamePlayer $p) => $p->is_alive)->values();
+
+        if ($alive->isEmpty()) {
+            return 'personne';
+        }
+
+        $lovers = $this->get($game, 'lovers', []);
+        if ($alive->count() === 2 && $alive->every(fn (GamePlayer $p) => in_array($p->id, $lovers, true))
+            && $this->isWolf($alive[0]) !== $this->isWolf($alive[1])) {
+            return 'amoureux';
+        }
+
+        $flute = $alive->first(fn (GamePlayer $p) => $p->role === 'joueur_de_flute');
+        if ($flute && $alive->every(fn (GamePlayer $p) => $p->id === $flute->id || $p->flag('charmed'))) {
+            return 'joueur_de_flute';
+        }
+
+        if ($alive->count() === 1 && $alive[0]->role === 'loup_blanc') {
+            return 'loup_blanc';
+        }
+
+        $wolves = $alive->filter(fn (GamePlayer $p) => $this->isWolf($p));
+
+        if ($wolves->isEmpty()) {
+            return $flute ? null : 'village';
+        }
+
+        if ($wolves->count() === $alive->count()) {
+            return 'loups';
+        }
+
+        return null;
+    }
+
+    private function finish(Game $game, string $winner): void
+    {
+        $game->winner = $winner;
+        $game->status = Game::ENDED;
+        $game->phase = self::PHASE_ENDED;
+        $name = config("loupgarou.winners.$winner", $winner);
+        $this->log($game, match ($winner) {
+            'loups' => "🏆 Fin de la partie : $name l'emportent !",
+            'personne', 'maitre' => "🏁 Fin de la partie : $name.",
+            default => "🏆 Fin de la partie : $name l'emporte !",
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Votes
+    // ------------------------------------------------------------------
+
+    public function canVote(GamePlayer $p): bool
+    {
+        return $p->is_alive && ! $p->flag('no_vote');
+    }
+
+    /** @return Collection<int, int> joueur => voix (corbeau comprise), du plus voté au moins voté */
+    public function voteTally(Game $game): Collection
+    {
+        $voters = $game->players->filter(fn (GamePlayer $p) => $this->canVote($p))->pluck('id');
+
+        $tally = $this->actionsOf($game, 'vote')
+            ->filter(fn (GameAction $a) => $voters->contains($a->game_player_id) && $a->target_id)
+            ->countBy('target_id');
+
+        $raven = $this->get($game, 'raven_target');
+        if ($raven && $game->players->firstWhere('id', $raven)?->is_alive) {
+            $tally[$raven] = ($tally[$raven] ?? 0) + 2;
+        }
+
+        return $tally->sortDesc();
+    }
+
+    // ------------------------------------------------------------------
+    // Utilitaires
+    // ------------------------------------------------------------------
+
+    public function isWolf(GamePlayer $p): bool
+    {
+        return config("loupgarou.roles.{$p->role}.team") === 'loups' || (bool) $p->flag('wolf');
+    }
+
+    public function label(Game $game, ?int $playerId): string
+    {
+        $p = $game->players->firstWhere('id', $playerId);
+
+        return $p ? "n°{$p->number} {$p->user->pseudo}" : '?';
+    }
+
+    public function log(Game $game, string $message, string $visibility = GameEvent::PUBLIC, ?int $playerId = null): void
+    {
+        GameEvent::create([
+            'game_id' => $game->id,
+            'day_number' => $game->day_number,
+            'visibility' => $visibility,
+            'game_player_id' => $playerId,
+            'message' => $message,
+        ]);
+    }
+
+    public function get(Game $game, string $key, mixed $default = null): mixed
+    {
+        return data_get($game->state ?? [], $key, $default);
+    }
+
+    /** @param string|array<string, mixed> $key */
+    private function set(Game $game, string|array $key, mixed $value = null): void
+    {
+        $state = $game->state ?? [];
+        foreach (is_array($key) ? $key : [$key => $value] as $k => $v) {
+            $state[$k] = $v;
+        }
+        $game->state = $state;
+    }
+}

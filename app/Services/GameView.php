@@ -1,0 +1,515 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Game;
+use App\Models\GameAction;
+use App\Models\GameEvent;
+use App\Models\GamePlayer;
+use App\Models\User;
+use Illuminate\Support\Collection;
+
+/**
+ * Prépare ce que chacun a le droit de voir : le maître du jeu voit tout et pilote,
+ * un joueur ne voit que son profil, son éventuel choix à faire et les annonces publiques.
+ */
+class GameView
+{
+    public function __construct(private GameEngine $engine) {}
+
+    /** @return array<string, mixed> */
+    public function screen(Game $game, User $user): array
+    {
+        $game->load(['master', 'creator', 'roles', 'players.user']);
+
+        $me = $game->players->firstWhere('user_id', $user->id);
+        $isMaster = $game->isMaster($user);
+
+        $data = [
+            'game' => $game,
+            'isMaster' => $isMaster,
+            'me' => $me,
+            'rolesConfig' => config('loupgarou.roles'),
+            'canJoin' => $game->isWaiting() && ! $me && ! $isMaster && ! $game->isFull(),
+            'canDelete' => $isMaster || $user->id === $game->creator_id || $user->isAdmin(),
+            'seats' => collect(range(1, $game->max_players))
+                ->map(fn (int $n) => $game->players->firstWhere('number', $n) ?? $n),
+            'events' => $this->events($game, $isMaster ? null : $me, $isMaster),
+            'master' => null,
+            'player' => null,
+            'winner' => $game->winner ? config("loupgarou.winners.{$game->winner}", $game->winner) : null,
+        ];
+
+        if ($game->isStarted()) {
+            if ($isMaster) {
+                $data['master'] = $this->master($game);
+            } elseif ($me) {
+                $data['player'] = $this->player($game, $me);
+            }
+        }
+
+        return $data;
+    }
+
+    // ------------------------------------------------------------------
+    // Journal
+    // ------------------------------------------------------------------
+
+    private function events(Game $game, ?GamePlayer $me, bool $isMaster): Collection
+    {
+        return GameEvent::where('game_id', $game->id)
+            ->where(function ($q) use ($me, $isMaster) {
+                $q->where('visibility', GameEvent::PUBLIC);
+                if ($isMaster) {
+                    $q->orWhere('visibility', GameEvent::MASTER);
+                } elseif ($me) {
+                    $q->orWhere(fn ($q) => $q->where('visibility', GameEvent::PLAYER)->where('game_player_id', $me->id));
+                }
+            })
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get();
+    }
+
+    // ------------------------------------------------------------------
+    // Maître du jeu
+    // ------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    private function master(Game $game): array
+    {
+        $e = $this->engine;
+        $alive = $game->players->filter(fn (GamePlayer $p) => $p->is_alive);
+
+        $view = [
+            'phase' => $game->phase,
+            'say' => null,
+            'next' => null,
+            'step' => null,
+            'vote' => null,
+            'tie' => null,
+            'hunter' => null,
+            'alive' => $alive,
+            'roster' => $game->players->map(fn (GamePlayer $p) => [
+                'player' => $p,
+                'tags' => $this->tags($game, $p),
+            ]),
+        ];
+
+        switch ($game->phase) {
+            case GameEngine::PHASE_INTRO:
+                $view['say'] = 'Laisse les joueurs lire leur carte. Quand tout le monde est prêt : « Village, endormez-vous. »';
+                $view['next'] = ['route' => 'games.master.night', 'label' => '🌙 Faire tomber la nuit'];
+                break;
+
+            case GameEngine::PHASE_DUSK:
+                $view['say'] = 'Le village a voté. La nuit tombe : « Village, endormez-vous. »';
+                $view['next'] = ['route' => 'games.master.night', 'label' => '🌙 Faire tomber la nuit'];
+                break;
+
+            case GameEngine::PHASE_NIGHT:
+                $view['step'] = $this->masterStep($game);
+                break;
+
+            case GameEngine::PHASE_DAY:
+                $view['say'] = 'Annonce les morts de la nuit (voir le journal) et laisse le village débattre.';
+                $view['next'] = ['route' => 'games.master.vote', 'label' => '🗳️ Ouvrir le vote'];
+                break;
+
+            case GameEngine::PHASE_VOTE:
+                $view['vote'] = $this->masterVote($game);
+                $view['say'] = 'Les joueurs votent depuis leur téléphone. Tu peux clore le vote quand tu le souhaites.';
+                break;
+
+            case GameEngine::PHASE_TIE:
+                $view['tie'] = $game->players->whereIn('id', $e->get($game, 'vote_tie', []))->values();
+                $view['say'] = 'Égalité parfaite et pas de bouc émissaire : à toi de trancher.';
+                break;
+
+            case GameEngine::PHASE_HUNTER:
+                $view['hunter'] = $e->pendingHunter($game);
+                $view['say'] = 'Le chasseur est mort : il va désigner quelqu\'un sur son téléphone.';
+                break;
+        }
+
+        return $view;
+    }
+
+    /** @return array<string, mixed> */
+    private function masterStep(Game $game): array
+    {
+        $e = $this->engine;
+        $step = $e->currentStep($game);
+        $def = config("loupgarou.night_steps.$step");
+        $actions = $e->actionsOf($game, $step);
+
+        $actors = $e->stepActors($game, $step)->map(function (GamePlayer $p) use ($game, $step, $e, $actions, $def) {
+            $active = $e->isActive($game, $step, $p);
+            $action = $actions->get($p->id);
+
+            return [
+                'player' => $p,
+                'active' => $active,
+                'done' => $action !== null,
+                'summary' => $action ? $this->describe($game, $step, $action) : null,
+                'state' => ! $p->is_alive ? 'dead' : (($def['kind'] === 'info' || ! $active) ? 'none' : ($action ? 'done' : 'waiting')),
+            ];
+        });
+
+        $pending = $actors->where('state', 'waiting')->count();
+        $upcoming = $e->upcomingStep($game);
+
+        $extra = [];
+        if ($step === 'loups') {
+            $extra['tally'] = $e->wolfTally($game)->map(fn (int $n, int $id) => [
+                'player' => $game->players->firstWhere('id', $id),
+                'votes' => $n,
+            ])->values();
+            $extra['forced'] = $e->get($game, 'forced_victim');
+            $extra['candidates'] = $game->players->filter(fn (GamePlayer $p) => $p->is_alive && ! $e->isWolf($p))->values();
+        }
+        if ($step === 'sorciere') {
+            $extra['victims'] = $e->victims($game);
+            $extra['potions'] = $e->get($game, 'witch');
+        }
+        if ($step === 'renard' || $step === 'voyante') {
+            $extra['note'] = 'Le résultat est donné directement au joueur sur son téléphone.';
+        }
+
+        return [
+            'key' => $step,
+            'def' => $def,
+            'actors' => $actors,
+            'pending' => $pending,
+            'extra' => $extra,
+            'number' => $e->get($game, 'step_index', 0) + 1,
+            'total' => count($e->get($game, 'steps', [])),
+            'upcoming' => $upcoming ? config("loupgarou.night_steps.$upcoming.name") : null,
+        ];
+    }
+
+    private function describe(Game $game, string $step, GameAction $action): string
+    {
+        $e = $this->engine;
+        $kind = config("loupgarou.night_steps.$step.kind");
+
+        return match ($kind) {
+            'pick_one', 'wolves' => '→ '.$e->label($game, $action->target_id)
+                .($step === 'voyante' ? ' (voit : '.config('loupgarou.roles.'.$action->data['role'].'.label').')' : '')
+                .($step === 'renard' ? ($action->data['wolf'] ? ' (il y a un loup)' : ' (aucun loup)') : ''),
+            'pick_two' => '→ '.$e->label($game, $action->target_id).' et '.$e->label($game, $action->target2_id),
+            'camp' => 'choisit : '.$action->data['camp'],
+            'infect' => ($action->data['infect'] ?? false) ? 'infecte la victime' : "n'infecte pas",
+            'witch' => collect([
+                ! empty($action->data['heal']) ? 'sauve '.$e->label($game, $action->data['heal']) : null,
+                ! empty($action->data['poison']) ? 'empoisonne '.$e->label($game, $action->data['poison']) : null,
+            ])->filter()->implode(' et ') ?: 'ne fait rien',
+            default => 'a joué',
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function masterVote(Game $game): array
+    {
+        $e = $this->engine;
+        $actions = $e->actionsOf($game, 'vote');
+        $voters = $game->players->filter(fn (GamePlayer $p) => $e->canVote($p))->values();
+
+        return [
+            'tally' => $e->voteTally($game)->map(fn (int $n, int $id) => [
+                'player' => $game->players->firstWhere('id', $id),
+                'votes' => $n,
+            ])->values(),
+            'voters' => $voters->map(fn (GamePlayer $p) => [
+                'player' => $p,
+                'target' => $actions->get($p->id)?->target_id,
+            ]),
+            'raven' => $e->get($game, 'raven_target'),
+        ];
+    }
+
+    /** @return array<int, string> petites étiquettes secrètes sur un joueur (vues par le maître) */
+    private function tags(Game $game, GamePlayer $p): array
+    {
+        $e = $this->engine;
+        $tags = [];
+
+        if ($e->isWolf($p) && config("loupgarou.roles.{$p->role}.team") !== 'loups') {
+            $tags[] = '🐺 loup';
+        }
+        if (in_array($p->id, $e->get($game, 'lovers', []), true)) {
+            $tags[] = '💘 amoureux';
+        }
+        if ($p->flag('charmed')) {
+            $tags[] = '🎶 envoûté';
+        }
+        if ($p->flag('infected')) {
+            $tags[] = '🧟 infecté';
+        }
+        if ($p->flag('no_vote')) {
+            $tags[] = '🚫 sans vote';
+        }
+        if ($p->id === $e->get($game, 'wild_model')) {
+            $tags[] = '🧒 modèle';
+        }
+        if ($p->id === $e->get($game, 'raven_target')) {
+            $tags[] = '🐦‍⬛ désigné';
+        }
+        if ($p->id === $e->get($game, 'protected') && $game->phase !== GameEngine::PHASE_NIGHT) {
+            $tags[] = '🛡️ protégé';
+        }
+
+        return $tags;
+    }
+
+    // ------------------------------------------------------------------
+    // Joueur
+    // ------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    private function player(Game $game, GamePlayer $me): array
+    {
+        return [
+            'prompt' => $this->prompt($game, $me),
+            'info' => $this->privateInfo($game, $me),
+            'team' => config('loupgarou.teams.'.(config("loupgarou.roles.{$me->role}.team") ?? '')),
+            'manual' => in_array($me->role, config('loupgarou.manual_roles'), true),
+        ];
+    }
+
+    /**
+     * Ce que le joueur doit faire (ou attendre) maintenant.
+     *
+     * @return array<string, mixed>
+     */
+    private function prompt(Game $game, GamePlayer $me): array
+    {
+        $e = $this->engine;
+
+        if ($game->isEnded()) {
+            return ['type' => 'ended'];
+        }
+
+        if ($game->phase === GameEngine::PHASE_HUNTER && $e->pendingHunter($game)?->id === $me->id) {
+            return [
+                'type' => 'target', 'action' => 'hunter', 'max' => 1,
+                'title' => '🏹 Dernière balle !',
+                'help' => 'Tu es mort : choisis un joueur à emporter avec toi.',
+                'options' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive)->values(),
+                'selected' => [], 'submitted' => false, 'button' => 'Tirer',
+            ];
+        }
+
+        if (! $me->is_alive) {
+            return ['type' => 'dead'];
+        }
+
+        switch ($game->phase) {
+            case GameEngine::PHASE_INTRO:
+            case GameEngine::PHASE_DUSK:
+                return ['type' => 'wait', 'title' => 'Le village est éveillé', 'help' => 'Le maître du jeu va bientôt faire tomber la nuit.'];
+
+            case GameEngine::PHASE_DAY:
+                return ['type' => 'wait', 'title' => '☀️ Le jour est levé', 'help' => 'Discutez entre vous. Le maître du jeu ouvrira le vote.'];
+
+            case GameEngine::PHASE_TIE:
+                return ['type' => 'wait', 'title' => 'Égalité', 'help' => 'Le maître du jeu tranche.'];
+
+            case GameEngine::PHASE_HUNTER:
+                return ['type' => 'wait', 'title' => '🏹 Le chasseur va tirer', 'help' => 'Patientez un instant.'];
+
+            case GameEngine::PHASE_VOTE:
+                if (! $e->canVote($me)) {
+                    return ['type' => 'wait', 'title' => '🚫 Tu ne peux plus voter', 'help' => 'Tu as perdu ton droit de vote.'];
+                }
+                $mine = $e->actionsOf($game, 'vote')->get($me->id);
+
+                return [
+                    'type' => 'target', 'action' => 'vote', 'max' => 1,
+                    'title' => '🗳️ Qui éliminer ?',
+                    'help' => 'Ton vote peut être modifié tant que le maître n\'a pas clos le vote.',
+                    'options' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive && $p->id !== $me->id)->values(),
+                    'selected' => $mine ? [$mine->target_id] : [], 'submitted' => (bool) $mine, 'button' => 'Voter',
+                ];
+
+            case GameEngine::PHASE_NIGHT:
+                return $this->nightPrompt($game, $me);
+        }
+
+        return ['type' => 'wait', 'title' => '…', 'help' => ''];
+    }
+
+    /** @return array<string, mixed> */
+    private function nightPrompt(Game $game, GamePlayer $me): array
+    {
+        $e = $this->engine;
+        $step = $e->currentStep($game);
+        $sleep = ['type' => 'sleep', 'title' => '🌙 C\'est la nuit', 'help' => 'Ferme les yeux et attends que le maître du jeu t\'appelle.'];
+
+        if ($step === null || ! $e->stepActors($game, $step)->contains('id', $me->id)) {
+            return $sleep;
+        }
+
+        $def = config("loupgarou.night_steps.$step");
+        $kind = $def['kind'];
+        $mine = $e->actionsOf($game, $step)->get($me->id);
+        $base = ['title' => $def['title'], 'help' => $def['help'], 'step' => $step];
+
+        if ($kind === 'info') {
+            return $base + ['type' => 'info', 'lines' => $this->infoLines($game, $step, $me)];
+        }
+
+        if (! $e->isActive($game, $step, $me)) {
+            return ['type' => 'woken', 'title' => '🌙 Le maître du jeu t\'a réveillé', 'help' => 'Tu n\'as aucune action possible cette nuit. Reste tranquille.'];
+        }
+
+        switch ($kind) {
+            case 'pick_one':
+            case 'wolves':
+            case 'pick_two':
+                $result = null;
+                if ($mine && $step === 'voyante') {
+                    $result = $e->label($game, $mine->target_id).' est '.config('loupgarou.roles.'.$mine->data['role'].'.icon').' '.config('loupgarou.roles.'.$mine->data['role'].'.label').'.';
+                } elseif ($mine && $step === 'renard') {
+                    $result = $mine->data['wolf']
+                        ? 'Il y a au moins un loup-garou parmi ce joueur et ses voisins.'
+                        : 'Aucun loup-garou dans ce groupe : tu perds ton pouvoir.';
+                }
+
+                return $base + [
+                    'type' => 'target', 'action' => 'night',
+                    'max' => $kind === 'pick_two' ? min(2, $e->options($game, $step, $me)->count()) : 1,
+                    'options' => $e->options($game, $step, $me),
+                    'selected' => $mine ? array_filter([$mine->target_id, $mine->target2_id]) : [],
+                    'submitted' => $mine !== null,
+                    'result' => $result,
+                    'allies' => $kind === 'wolves' ? $this->wolfPicks($game, $me) : null,
+                    'button' => $kind === 'wolves' ? 'Dévorer' : 'Valider',
+                ];
+
+            case 'camp':
+                return $base + ['type' => 'camp', 'selected' => $mine?->data['camp'] ?? null];
+
+            case 'infect':
+                return $base + [
+                    'type' => 'infect',
+                    'victim' => $e->get($game, 'victim') ? $e->label($game, $e->get($game, 'victim')) : null,
+                    'selected' => $mine ? (($mine->data['infect'] ?? false) ? '1' : '0') : null,
+                ];
+
+            case 'witch':
+                return $base + [
+                    'type' => 'witch',
+                    'victims' => $e->victims($game),
+                    'potions' => $e->get($game, 'witch'),
+                    'targets' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive)->values(),
+                    'heal' => $mine?->data['heal'] ?? null,
+                    'poison' => $mine?->data['poison'] ?? null,
+                    'submitted' => $mine !== null,
+                ];
+        }
+
+        return $sleep;
+    }
+
+    /** Ce que les autres loups ont voté (les loups se concertent). */
+    private function wolfPicks(Game $game, GamePlayer $me): Collection
+    {
+        $e = $this->engine;
+        $actions = $e->actionsOf($game, 'loups');
+
+        return $e->stepActors($game, 'loups')
+            ->reject(fn (GamePlayer $p) => $p->id === $me->id)
+            ->map(fn (GamePlayer $p) => [
+                'player' => $p,
+                'target' => $actions->get($p->id)?->target_id ? $e->label($game, $actions->get($p->id)->target_id) : null,
+            ]);
+    }
+
+    /** @return array<int, string> */
+    private function infoLines(Game $game, string $step, GamePlayer $me): array
+    {
+        $e = $this->engine;
+
+        return $e->stepActors($game, $step)
+            ->reject(fn (GamePlayer $p) => $p->id === $me->id)
+            ->map(fn (GamePlayer $p) => $e->label($game, $p->id))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Les informations secrètes que le joueur a le droit de connaître.
+     *
+     * @return array<int, array{icon: string, text: string}>
+     */
+    private function privateInfo(Game $game, GamePlayer $me): array
+    {
+        $e = $this->engine;
+        $lines = [];
+        $started = $game->phase !== GameEngine::PHASE_INTRO;
+        $others = fn (Collection $players) => $players->reject(fn (GamePlayer $p) => $p->id === $me->id)
+            ->map(fn (GamePlayer $p) => $e->label($game, $p->id))->implode(', ');
+
+        if ($e->isWolf($me) && $started) {
+            $allies = $others($game->players->filter(fn (GamePlayer $p) => $e->isWolf($p)));
+            $lines[] = ['icon' => '🐺', 'text' => $allies ? "Tes complices loups-garous : $allies." : 'Tu es le dernier loup-garou.'];
+        }
+        if ($me->flag('infected')) {
+            $lines[] = ['icon' => '🧟', 'text' => 'Tu as été infecté : tu es maintenant un loup-garou et tu gagnes avec les loups.'];
+        }
+        if ($me->role === 'chien_loup' && $me->flag('camp')) {
+            $lines[] = ['icon' => '🐕', 'text' => 'Tu as choisi le camp : '.($me->flag('camp') === 'loups' ? 'les loups-garous.' : 'le village.')];
+        }
+        if ($me->role === 'enfant_sauvage' && $e->get($game, 'wild_model')) {
+            $lines[] = ['icon' => '🧒', 'text' => 'Ton modèle est '.$e->label($game, $e->get($game, 'wild_model')).'.'.($e->isWolf($me) ? ' Il est mort : tu es devenu loup-garou.' : '')];
+        }
+
+        $lovers = $e->get($game, 'lovers', []);
+        if (in_array($me->id, $lovers, true)) {
+            $partner = collect($lovers)->first(fn ($id) => $id !== $me->id);
+            $lines[] = ['icon' => '💘', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi.'];
+        }
+
+        if (in_array($me->role, ['freres', 'soeurs'], true) && $started) {
+            $kin = $others($game->players->where('role', $me->role));
+            $lines[] = ['icon' => $me->role === 'freres' ? '👬' : '👭', 'text' => ($me->role === 'freres' ? 'Tes frères : ' : 'Ta sœur : ').$kin.'.'];
+        }
+
+        if ($me->flag('charmed')) {
+            $lines[] = ['icon' => '🎶', 'text' => 'Tu as été envoûté par le joueur de flûte.'];
+        }
+        if ($me->role === 'joueur_de_flute') {
+            $charmed = $game->players->filter(fn (GamePlayer $p) => $p->flag('charmed'));
+            if ($charmed->isNotEmpty()) {
+                $lines[] = ['icon' => '🎶', 'text' => 'Joueurs envoûtés : '.$others($charmed).'.'];
+            }
+        }
+        if ($me->flag('no_vote')) {
+            $lines[] = ['icon' => '🚫', 'text' => 'Tu as été démasqué : tu es toujours en vie mais tu ne peux plus voter.'];
+        }
+        if ($me->role === 'sorciere') {
+            $witch = $e->get($game, 'witch');
+            $lines[] = ['icon' => '🧪', 'text' => 'Potion de vie : '.($witch['life'] ? 'disponible' : 'utilisée').' · potion de mort : '.($witch['death'] ? 'disponible' : 'utilisée').'.'];
+        }
+        if ($me->role === 'infect_pere_des_loups' && $e->get($game, 'infect_used')) {
+            $lines[] = ['icon' => '🧟', 'text' => 'Tu as déjà utilisé ton pouvoir d\'infection.'];
+        }
+        if ($e->get($game, 'powers_lost') && config("loupgarou.roles.{$me->role}.team") === 'village' && $me->role !== 'villageois') {
+            $lines[] = ['icon' => '👴', 'text' => 'L\'ancien est mort par le vote : les villageois ont perdu leurs pouvoirs.'];
+        }
+
+        // Historique des visions de la voyante / du renard.
+        if (in_array($me->role, ['voyante', 'renard'], true)) {
+            GameAction::where('game_id', $game->id)->where('game_player_id', $me->id)->where('step', $me->role)
+                ->orderBy('night')->get()
+                ->each(function (GameAction $a) use (&$lines, $game, $e, $me) {
+                    $lines[] = $me->role === 'voyante'
+                        ? ['icon' => '🔮', 'text' => "Nuit {$a->night} : ".$e->label($game, $a->target_id).' est '.config("loupgarou.roles.{$a->data['role']}.label").'.']
+                        : ['icon' => '🦊', 'text' => "Nuit {$a->night} : groupe de ".$e->label($game, $a->target_id).' → '.($a->data['wolf'] ? 'au moins un loup' : 'aucun loup').'.'];
+                });
+        }
+
+        return $lines;
+    }
+}

@@ -1,0 +1,106 @@
+{{--
+    Écran complet d'une partie (rafraîchi par JavaScript).
+    Variables : voir App\Services\GameView::screen().
+--}}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+        @if ($game->isEnded())
+            <span class="badge border-gold/50 text-gold">Terminée</span>
+        @elseif ($game->isStarted())
+            <span class="badge border-blood/50 text-red-300">
+                {{ $game->phase === 'night' ? '🌙 Nuit' : '☀️ Jour' }} {{ $game->day_number ?: '' }}
+            </span>
+        @else
+            <span class="badge border-emerald-500/40 text-emerald-300">En attente · {{ $game->players->count() }}/{{ $game->max_players }}</span>
+        @endif
+        <span class="badge">
+            <img src="{{ $game->master->avatar_url }}" alt="" class="h-4 w-4 rounded-full object-cover">
+            Maître du jeu : {{ $game->master->pseudo }}
+        </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+        @if ($canJoin)
+            <form method="POST" action="{{ route('games.join', $game) }}">@csrf
+                <button class="btn btn-primary">Rejoindre la partie</button>
+            </form>
+        @endif
+
+        @if ($me && $game->isWaiting())
+            <form method="POST" action="{{ route('games.leave', $game) }}">@csrf
+                <button class="btn">Quitter</button>
+            </form>
+        @endif
+
+        @if ($isMaster && $game->isWaiting())
+            <form method="POST" action="{{ route('games.start', $game) }}">@csrf
+                <button class="btn btn-primary" @disabled($game->players->count() < $game->max_players)
+                        title="{{ $game->players->count() < $game->max_players ? 'Il faut que toutes les places soient prises' : '' }}">
+                    🎲 Lancer la partie
+                </button>
+            </form>
+        @endif
+
+        @if ($isMaster && $game->isOngoing())
+            <form method="POST" action="{{ route('games.master.end', $game) }}"
+                  onsubmit="return confirm('Arrêter la partie maintenant ?')">@csrf
+                <button class="btn">🏁 Arrêter la partie</button>
+            </form>
+        @endif
+
+        @if ($canDelete)
+            <form method="POST" action="{{ route('games.destroy', $game) }}"
+                  onsubmit="return confirm('Supprimer définitivement cette partie ?')">
+                @csrf @method('DELETE')
+                <button class="btn btn-danger">Supprimer</button>
+            </form>
+        @endif
+    </div>
+</div>
+
+@if ($game->isEnded())
+    <div class="panel mb-6 border-gold/50 text-center">
+        <p class="text-4xl">🏆</p>
+        <p class="mt-2 font-display text-2xl font-bold text-gold">{{ $winner }}</p>
+        <p class="text-sm text-mute">{{ in_array($game->winner, ['personne', 'maitre']) ? 'Fin de la partie.' : 'remporte la partie !' }}</p>
+    </div>
+@endif
+
+@if ($game->isWaiting())
+    {{-- ===== Salle d'attente ===== --}}
+    @if ($isMaster && $game->players->count() < $game->max_players)
+        <div class="mb-6 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-mute">
+            Tu es le maître du jeu. Il manque encore {{ $game->max_players - $game->players->count() }} joueur(s) :
+            tu pourras lancer la partie quand les {{ $game->max_players }} places seront prises, et les rôles seront alors distribués au hasard.
+            Ensuite, c'est toi qui réveilles chaque rôle et fais avancer la nuit ; les joueurs verront seulement leur carte et leurs choix.
+        </div>
+    @endif
+
+    <div class="grid gap-6 lg:grid-cols-[1fr_18rem]">
+        <section>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-7 pt-3 sm:grid-cols-3 md:grid-cols-4">
+                @foreach ($seats as $seat)
+                    @include('games._seat', ['seat' => $seat, 'showRole' => false])
+                @endforeach
+            </div>
+        </section>
+        @include('games.play._composition')
+    </div>
+
+@elseif ($master)
+    @include('games.play.master')
+
+@elseif ($player)
+    @include('games.play.player')
+
+@else
+    {{-- ===== Spectateur ===== --}}
+    <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <section class="grid grid-cols-2 gap-x-4 gap-y-7 pt-3 sm:grid-cols-3 md:grid-cols-4">
+            @foreach ($seats as $seat)
+                @include('games._seat', ['seat' => $seat, 'showRole' => $game->isEnded()])
+            @endforeach
+        </section>
+        @include('games._events', ['events' => $events])
+    </div>
+@endif
