@@ -1,6 +1,6 @@
 {{-- Journal de la partie : $events (du plus récent au plus ancien), $isMaster --}}
 <div class="panel">
-    <h2 class="font-display text-lg font-semibold text-gold">Journal de la partie</h2>
+    <h2 class="section-title">Journal de la partie</h2>
     @if ($events->isEmpty())
         <p class="mt-3 text-sm text-mute">Rien pour l'instant.</p>
     @else

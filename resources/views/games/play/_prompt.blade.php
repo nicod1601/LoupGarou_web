@@ -2,15 +2,15 @@
 @switch($prompt['type'])
     @case('target')
         @php $multi = $prompt['max'] > 1; @endphp
-        <section class="panel border-gold/60 ring-1 ring-gold/30">
+        <section class="panel panel-active">
             <p class="text-xs uppercase tracking-widest text-gold">À toi de jouer</p>
-            <h3 class="mt-1 font-display text-2xl font-bold">{{ $prompt['title'] }}</h3>
+            <h3 class="mt-1 font-display text-xl font-bold sm:text-2xl">{{ $prompt['title'] }}</h3>
             <p class="mt-1 text-sm text-mute">{{ $prompt['help'] }}</p>
 
             @if (! empty($prompt['allies']) && $prompt['allies']->isNotEmpty())
                 <ul class="mt-3 space-y-1 rounded-lg border border-line bg-panel-2 px-3 py-2 text-xs text-mute">
                     @foreach ($prompt['allies'] as $ally)
-                        <li>🐺 {{ $ally['player']->user->pseudo }} : {{ $ally['target'] ? '→ '.$ally['target'] : 'n\'a pas encore choisi' }}</li>
+                        <li class="flex items-center gap-2"><x-role-icon role="loup_garou" class="size-5" /> {{ $ally['player']->user->pseudo }} : {{ $ally['target'] ? '→ '.$ally['target'] : 'n\'a pas encore choisi' }}</li>
                     @endforeach
                 </ul>
             @endif
@@ -29,7 +29,7 @@
                                        @checked(in_array($option->id, $prompt['selected']))>
                                 <span class="target-card">
                                     <span class="seat-number !static !translate-x-0">{{ $option->number }}</span>
-                                    <img src="{{ $option->user->avatar_url }}" alt="" class="h-14 w-14 rounded-lg border border-line object-cover">
+                                    <img src="{{ $option->user->avatar_url }}" alt="" class="size-14 rounded-lg border border-line object-cover sm:size-16">
                                     <span class="w-full truncate text-sm font-semibold">{{ $option->user->pseudo }}</span>
                                 </span>
                             </label>
@@ -57,10 +57,10 @@
             <p class="mt-1 text-sm text-mute">{{ $prompt['help'] }}</p>
             <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-2 gap-3">
                 @csrf
-                @foreach (['village' => ['🏡', 'Le village'], 'loups' => ['🐺', 'Les loups-garous']] as $value => [$icon, $label])
+                @foreach (['village' => ['villageois', 'Le village'], 'loups' => ['loup_garou', 'Les loups-garous']] as $value => [$icon, $label])
                     <label class="block cursor-pointer">
                         <input type="radio" name="camp" value="{{ $value }}" class="peer sr-only" @checked($prompt['selected'] === $value)>
-                        <span class="target-card py-5"><span class="text-3xl">{{ $icon }}</span><span class="font-semibold">{{ $label }}</span></span>
+                        <span class="target-card py-5">@if ($icon)<x-role-icon :role="$icon" class="size-16" />@else<span class="flex size-16 items-center justify-center text-4xl">✋</span>@endif<span class="font-semibold">{{ $label }}</span></span>
                     </label>
                 @endforeach
                 <button class="btn btn-primary col-span-2 py-3 text-base">{{ $prompt['selected'] ? 'Modifier' : 'Valider' }}</button>
@@ -79,10 +79,10 @@
             <p class="mt-3 text-sm">Victime des loups : <strong>{{ $prompt['victim'] ?? 'personne' }}</strong></p>
             <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-2 gap-3">
                 @csrf
-                @foreach (['1' => ['🧟', 'Infecter'], '0' => ['✋', 'Ne rien faire']] as $value => [$icon, $label])
+                @foreach (['1' => ['infect_pere_des_loups', 'Infecter'], '0' => [null, 'Ne rien faire']] as $value => [$icon, $label])
                     <label class="block cursor-pointer">
                         <input type="radio" name="infect" value="{{ $value }}" class="peer sr-only" @checked($prompt['selected'] === (string) $value)>
-                        <span class="target-card py-5"><span class="text-3xl">{{ $icon }}</span><span class="font-semibold">{{ $label }}</span></span>
+                        <span class="target-card py-5">@if ($icon)<x-role-icon :role="$icon" class="size-16" />@else<span class="flex size-16 items-center justify-center text-4xl">✋</span>@endif<span class="font-semibold">{{ $label }}</span></span>
                     </label>
                 @endforeach
                 <button class="btn btn-primary col-span-2 py-3 text-base">{{ $prompt['selected'] !== null ? 'Modifier' : 'Valider' }}</button>

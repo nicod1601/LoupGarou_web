@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Loup-Garou">
+<circle cx="32" cy="32" r="30" fill="#e9d9a3"/>
+<circle cx="22" cy="20" r="5" fill="#d8c07a" opacity=".6"/><circle cx="44" cy="42" r="7" fill="#d8c07a" opacity=".5"/>
+<g transform="translate(8 8) scale(.75)"><path d="M12 8 L27 23 L37 23 L52 8 L54 34 L45 47 L32 59 L19 47 L10 34 Z" fill="#14101f"/><path d="M12 8 L24 24 L18 28 Z M52 8 L40 24 L46 28 Z" fill="#14101f" opacity=".25"/><path d="M17 31 L28 35 L27 39 L18 37 Z M47 31 L36 35 L37 39 L46 37 Z" fill="#e9d9a3"/><path d="M27 46 L37 46 L32 53 Z" fill="#14101f"/><path d="M32 53 L32 58" stroke="#14101f" stroke-width="1.6"/></g>
+</svg>

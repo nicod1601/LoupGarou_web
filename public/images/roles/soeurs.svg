@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="soeurs">
+<defs>
+<radialGradient id="bg" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#2f4a7a"/><stop offset="1" stop-color="#101a33"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d98b"/><stop offset=".5" stop-color="#b8923a"/><stop offset="1" stop-color="#f0cf7a"/></linearGradient>
+</defs>
+<circle cx="64" cy="64" r="62" fill="url(#rim)"/>
+<circle cx="64" cy="64" r="57" fill="url(#bg)"/>
+<circle cx="64" cy="64" r="51" fill="none" stroke="#f3d98b" stroke-opacity=".35" stroke-width="1"/>
+<g transform="translate(19 19) scale(1.4)"><path d="M10 22 Q10 6 22 6 Q34 6 34 22 V50 H10Z" fill="#b07a3c"/><path d="M30 22 Q30 6 42 6 Q54 6 54 22 V50 H30Z" fill="#d8b45a"/><circle cx="22" cy="28" r="9" fill="#f1e8cf"/><circle cx="42" cy="28" r="9" fill="#f1e8cf"/><path d="M12 60 Q12 40 22 38 Q32 40 32 60Z M32 60 Q32 40 42 38 Q52 40 52 60Z" fill="#f1e8cf"/><path d="M14 12 l-5 -3 v8 z M14 12 l5 -3 v8 z" fill="#ff8fa3"/></g>
+</svg>

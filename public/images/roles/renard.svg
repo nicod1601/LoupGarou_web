@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="renard">
+<defs>
+<radialGradient id="bg" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#2f4a7a"/><stop offset="1" stop-color="#101a33"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d98b"/><stop offset=".5" stop-color="#b8923a"/><stop offset="1" stop-color="#f0cf7a"/></linearGradient>
+</defs>
+<circle cx="64" cy="64" r="62" fill="url(#rim)"/>
+<circle cx="64" cy="64" r="57" fill="url(#bg)"/>
+<circle cx="64" cy="64" r="51" fill="none" stroke="#f3d98b" stroke-opacity=".35" stroke-width="1"/>
+<g transform="translate(19 19) scale(1.4)"><path d="M10 6 L26 19 L38 19 L54 6 L56 34 L32 60 L8 34 Z" fill="#e8863a"/><path d="M8 34 L32 60 L22 38 Z M56 34 L32 60 L42 38 Z" fill="#f1e8cf"/><path d="M10 6 L22 17 L13 22 Z M54 6 L42 17 L51 22 Z" fill="#14101f" opacity=".45"/><path d="M17 30 L28 34 L27 37 L18 34 Z M47 30 L36 34 L37 37 L46 34 Z" fill="#14101f"/><path d="M28 52 L36 52 L32 58 Z" fill="#14101f"/></g>
+</svg>

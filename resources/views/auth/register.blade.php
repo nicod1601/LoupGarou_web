@@ -3,9 +3,9 @@
 
 @section('content')
 <div class="mx-auto max-w-md">
-    <div class="mb-6 text-center">
-        <p class="text-5xl">🐺</p>
-        <h1 class="mt-3 font-display text-3xl font-bold">Créer un compte</h1>
+    <div class="mb-6 flex flex-col items-center text-center">
+        <x-role-icon role="loup_garou" class="size-20" />
+        <h1 class="page-title mt-3">Créer un compte</h1>
         <p class="mt-1 text-sm text-mute">Choisis ton nom et ton visage pour le village.</p>
     </div>
 
@@ -14,7 +14,7 @@
 
         <div class="flex items-center gap-4">
             <img data-avatar-preview src="{{ asset('images/default-avatar.svg') }}" alt="Aperçu de ton avatar"
-                 class="h-24 w-24 shrink-0 rounded-xl border border-line object-cover">
+                 class="size-20 shrink-0 rounded-xl border border-line object-cover sm:size-24">
             <div class="min-w-0 flex-1">
                 <label for="avatar" class="label">Image de profil</label>
                 <input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required data-avatar-input

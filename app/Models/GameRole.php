@@ -14,9 +14,4 @@ class GameRole extends Model
     {
         return config("loupgarou.roles.{$this->role}.label", $this->role);
     }
-
-    public function getIconAttribute(): string
-    {
-        return config("loupgarou.roles.{$this->role}.icon", '❔');
-    }
 }

@@ -9,14 +9,14 @@
 
         {{-- ===== Ce qu'il faut faire maintenant ===== --}}
         @if ($game->isOngoing())
-            <section class="panel border-gold/60 ring-1 ring-gold/30">
+            <section class="panel panel-active">
                 <p class="text-xs uppercase tracking-widest text-gold">Pupitre du maître du jeu</p>
 
                 @if ($step)
                     {{-- Nuit : un rôle est réveillé --}}
                     <p class="mt-1 text-xs text-mute">Étape {{ $step['number'] }} / {{ $step['total'] }}</p>
                     <h2 class="font-display text-2xl font-bold">{{ $step['def']['name'] }}</h2>
-                    <p class="mt-3 rounded-lg border border-line bg-night/60 px-4 py-3 text-lg italic leading-snug">
+                    <p class="mt-3 rounded-lg border border-line bg-night/60 px-4 py-3 text-base italic leading-snug sm:text-lg">
                         « {{ $step['def']['wake'] }} »
                     </p>
 
@@ -24,10 +24,10 @@
                         @foreach ($step['actors'] as $row)
                             @php $p = $row['player']; @endphp
                             <li class="flex items-center gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2">
-                                <img src="{{ $p->user->avatar_url }}" alt="" class="h-9 w-9 rounded-full border border-line object-cover">
+                                <x-role-icon :role="$p->role" class="size-10" />
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-semibold">n°{{ $p->number }} {{ $p->user->pseudo }}
-                                        <span class="font-normal text-mute">· {{ $p->role_icon }} {{ $p->role_label }}</span></p>
+                                        <span class="font-normal text-mute">· {{ $p->role_label }}</span></p>
                                     @if ($row['summary'])
                                         <p class="text-xs text-gold">{{ $row['summary'] }}</p>
                                     @endif
@@ -154,16 +154,17 @@
 
         {{-- ===== Les joueurs et leurs rôles (secret) ===== --}}
         <section class="panel">
-            <h2 class="font-display text-lg font-semibold text-gold">Les joueurs <span class="text-xs font-normal text-mute">— visible par toi seul</span></h2>
+            <h2 class="section-title">Les joueurs <span class="text-xs font-normal text-mute">— visible par toi seul</span></h2>
             <ul class="mt-3 divide-y divide-line">
                 @foreach ($m['roster'] as $row)
                     @php $p = $row['player']; @endphp
                     <li @class(['flex flex-wrap items-center gap-3 py-2', 'opacity-50' => ! $p->is_alive])>
                         <span class="seat-number !static !translate-x-0">{{ $p->number }}</span>
-                        <img src="{{ $p->user->avatar_url }}" alt="" class="h-9 w-9 rounded-full border border-line object-cover">
+                        <img src="{{ $p->user->avatar_url }}" alt="" class="size-9 rounded-full border border-line object-cover">
+                        <x-role-icon :role="$p->role" class="size-9" />
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-semibold">{{ $p->user->pseudo }} @unless ($p->is_alive) 💀 @endunless</p>
-                            <p class="text-xs text-gold">{{ $p->role_icon }} {{ $p->role_label }}
+                            <p class="text-xs text-gold">{{ $p->role_label }}
                                 @foreach ($row['tags'] as $tag)<span class="ml-1 text-mute">{{ $tag }}</span>@endforeach
                             </p>
                         </div>
@@ -172,12 +173,12 @@
                                 <form method="POST" action="{{ route('games.master.eliminate', $game) }}"
                                       onsubmit="return confirm('Éliminer {{ $p->user->pseudo }} ?')">@csrf
                                     <input type="hidden" name="player_id" value="{{ $p->id }}">
-                                    <button class="btn btn-danger !px-2 !py-1 text-xs">Éliminer</button>
+                                    <button class="btn btn-danger btn-sm">Éliminer</button>
                                 </form>
                             @else
                                 <form method="POST" action="{{ route('games.master.revive', $game) }}">@csrf
                                     <input type="hidden" name="player_id" value="{{ $p->id }}">
-                                    <button class="btn !px-2 !py-1 text-xs">Ressusciter</button>
+                                    <button class="btn btn-sm">Ressusciter</button>
                                 </form>
                             @endif
                         @endif

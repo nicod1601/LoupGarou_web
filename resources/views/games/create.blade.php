@@ -3,7 +3,7 @@
 
 @section('content')
 <div class="mx-auto max-w-2xl">
-    <h1 class="font-display text-3xl font-bold">Créer une partie</h1>
+    <h1 class="page-title">Créer une partie</h1>
     <p class="mt-1 text-sm text-mute">Les rôles seront distribués au hasard par le site quand le maître du jeu lancera la partie.</p>
 
     <form method="POST" action="{{ route('games.store') }}" data-game-form class="panel mt-6 space-y-6">
@@ -39,7 +39,7 @@
         </div>
 
         <div>
-            <div class="mb-3 flex items-end justify-between gap-3">
+            <div class="sticky top-[3.4rem] z-20 -mx-4 mb-3 flex items-center justify-between gap-3 border-b border-line/60 bg-panel/95 px-4 py-2.5 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
                 <span class="label mb-0">Rôles de la partie</span>
                 <span data-role-box data-ok="false"
                       class="badge data-[ok=true]:border-emerald-500/50 data-[ok=true]:text-emerald-300 data-[ok=false]:border-blood/60 data-[ok=false]:text-red-300">
@@ -48,19 +48,23 @@
             </div>
 
             @foreach ($teams as $teamKey => $teamLabel)
-                <h3 class="mb-2 mt-5 font-display text-sm font-semibold uppercase tracking-wider text-gold first:mt-0">{{ $teamLabel }}</h3>
+                <h3 class="section-title mb-2 mt-6 first:mt-0">{{ $teamLabel }}</h3>
                 <div class="grid gap-3 sm:grid-cols-2">
                     @foreach ($roles as $key => $role)
                         @continue($role['team'] !== $teamKey)
                         @php $step = $role['step'] ?? 1; $cap = $role['max'] ?? $maxPlayers; @endphp
-                        <div class="flex items-center gap-3 rounded-xl border border-line bg-panel-2 p-3">
-                            <span class="text-2xl">{{ $role['icon'] }}</span>
+                        <div class="role-row" data-role-row data-active="{{ (int) old("roles.$key", $role['default']) > 0 ? 'true' : 'false' }}">
+                            <x-role-icon :role="$key" class="size-12 sm:size-14" />
                             <div class="min-w-0 flex-1">
                                 <label for="role-{{ $key }}" class="block text-sm font-semibold">{{ $role['label'] }}</label>
                                 <p class="text-xs leading-snug text-mute">{{ $role['description'] }}</p>
                             </div>
-                            <input id="role-{{ $key }}" name="roles[{{ $key }}]" type="number" min="0" max="{{ $cap }}" step="{{ $step }}" data-role-count
-                                   value="{{ old("roles.$key", $role['default']) }}" class="input !w-16 text-center">
+                            <div class="stepper">
+                                <button type="button" class="stepper-btn" data-step="-{{ $step }}" aria-label="Retirer {{ $role['label'] }}">−</button>
+                                <input id="role-{{ $key }}" name="roles[{{ $key }}]" type="number" inputmode="numeric" min="0" max="{{ $cap }}" step="{{ $step }}" data-role-count
+                                       value="{{ old("roles.$key", $role['default']) }}" class="stepper-input">
+                                <button type="button" class="stepper-btn" data-step="{{ $step }}" aria-label="Ajouter {{ $role['label'] }}">+</button>
+                            </div>
                         </div>
                     @endforeach
                 </div>
@@ -70,7 +74,7 @@
             @error('roles.*') <p class="error">{{ $message }}</p> @enderror
         </div>
 
-        <div class="flex justify-end gap-3">
+        <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <a href="{{ route('games.index') }}" class="btn">Annuler</a>
             <button type="submit" class="btn btn-primary">Créer la partie</button>
         </div>

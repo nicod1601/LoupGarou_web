@@ -19,22 +19,22 @@
         </span>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex w-full flex-wrap items-stretch gap-2 sm:w-auto sm:items-center">
         @if ($canJoin)
-            <form method="POST" action="{{ route('games.join', $game) }}">@csrf
-                <button class="btn btn-primary">Rejoindre la partie</button>
+            <form method="POST" action="{{ route('games.join', $game) }}" class="max-sm:flex-1">@csrf
+                <button class="btn btn-primary max-sm:w-full">Rejoindre la partie</button>
             </form>
         @endif
 
         @if ($me && $game->isWaiting())
-            <form method="POST" action="{{ route('games.leave', $game) }}">@csrf
-                <button class="btn">Quitter</button>
+            <form method="POST" action="{{ route('games.leave', $game) }}" class="max-sm:flex-1">@csrf
+                <button class="btn max-sm:w-full">Quitter</button>
             </form>
         @endif
 
         @if ($isMaster && $game->isWaiting())
-            <form method="POST" action="{{ route('games.start', $game) }}">@csrf
-                <button class="btn btn-primary" @disabled($game->players->count() < $game->max_players)
+            <form method="POST" action="{{ route('games.start', $game) }}" class="max-sm:flex-1">@csrf
+                <button class="btn btn-primary max-sm:w-full" @disabled($game->players->count() < $game->max_players)
                         title="{{ $game->players->count() < $game->max_players ? 'Il faut que toutes les places soient prises' : '' }}">
                     🎲 Lancer la partie
                 </button>
@@ -43,16 +43,16 @@
 
         @if ($isMaster && $game->isOngoing())
             <form method="POST" action="{{ route('games.master.end', $game) }}"
-                  onsubmit="return confirm('Arrêter la partie maintenant ?')">@csrf
-                <button class="btn">🏁 Arrêter la partie</button>
+                  onsubmit="return confirm('Arrêter la partie maintenant ?')" class="max-sm:flex-1">@csrf
+                <button class="btn max-sm:w-full">🏁 Arrêter la partie</button>
             </form>
         @endif
 
         @if ($canDelete)
             <form method="POST" action="{{ route('games.destroy', $game) }}"
-                  onsubmit="return confirm('Supprimer définitivement cette partie ?')">
+                  onsubmit="return confirm('Supprimer définitivement cette partie ?')" class="max-sm:flex-1">
                 @csrf @method('DELETE')
-                <button class="btn btn-danger">Supprimer</button>
+                <button class="btn btn-danger max-sm:w-full">Supprimer</button>
             </form>
         @endif
     </div>
@@ -78,7 +78,7 @@
 
     <div class="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <section>
-            <div class="grid grid-cols-2 gap-x-4 gap-y-7 pt-3 sm:grid-cols-3 md:grid-cols-4">
+            <div class="seat-grid">
                 @foreach ($seats as $seat)
                     @include('games._seat', ['seat' => $seat, 'showRole' => false])
                 @endforeach
@@ -96,7 +96,7 @@
 @else
     {{-- ===== Spectateur ===== --}}
     <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
-        <section class="grid grid-cols-2 gap-x-4 gap-y-7 pt-3 sm:grid-cols-3 md:grid-cols-4">
+        <section class="seat-grid content-start">
             @foreach ($seats as $seat)
                 @include('games._seat', ['seat' => $seat, 'showRole' => $game->isEnded()])
             @endforeach

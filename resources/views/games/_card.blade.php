@@ -1,4 +1,4 @@
-<a href="{{ route('games.show', $game) }}" class="panel block transition hover:border-gold/50">
+<a href="{{ route('games.show', $game) }}" class="panel block transition hover:-translate-y-0.5 hover:border-gold/50 hover:shadow-glow">
     <div class="flex items-start justify-between gap-3">
         <h3 class="truncate font-display text-lg font-bold">{{ $game->name }}</h3>
         @if ($game->isEnded())
@@ -13,6 +13,8 @@
     <p class="mt-3 text-3xl font-bold">
         {{ $game->players_count }}<span class="text-lg text-mute"> / {{ $game->max_players }} joueurs</span>
     </p>
+
+    <div class="meter mt-3" role="presentation"><span style="width: {{ min(100, round($game->players_count / max(1, $game->max_players) * 100)) }}%"></span></div>
 
     <div class="mt-4 flex items-center gap-2 text-sm text-mute">
         <img src="{{ $game->master->avatar_url }}" alt="" class="h-6 w-6 rounded-full object-cover">

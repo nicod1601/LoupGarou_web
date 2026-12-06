@@ -369,7 +369,7 @@ class GameView
             case 'pick_two':
                 $result = null;
                 if ($mine && $step === 'voyante') {
-                    $result = $e->label($game, $mine->target_id).' est '.config('loupgarou.roles.'.$mine->data['role'].'.icon').' '.config('loupgarou.roles.'.$mine->data['role'].'.label').'.';
+                    $result = $e->label($game, $mine->target_id).' est '.config('loupgarou.roles.'.$mine->data['role'].'.label').'.';
                 } elseif ($mine && $step === 'renard') {
                     $result = $mine->data['wolf']
                         ? 'Il y a au moins un loup-garou parmi ce joueur et ses voisins.'
@@ -441,7 +441,7 @@ class GameView
     /**
      * Les informations secrètes que le joueur a le droit de connaître.
      *
-     * @return array<int, array{icon: string, text: string}>
+     * @return array<int, array{role?: string, icon?: string, text: string}>
      */
     private function privateInfo(Game $game, GamePlayer $me): array
     {
@@ -453,36 +453,36 @@ class GameView
 
         if ($e->isWolf($me) && $started) {
             $allies = $others($game->players->filter(fn (GamePlayer $p) => $e->isWolf($p)));
-            $lines[] = ['icon' => '🐺', 'text' => $allies ? "Tes complices loups-garous : $allies." : 'Tu es le dernier loup-garou.'];
+            $lines[] = ['role' => 'loup_garou', 'text' => $allies ? "Tes complices loups-garous : $allies." : 'Tu es le dernier loup-garou.'];
         }
         if ($me->flag('infected')) {
-            $lines[] = ['icon' => '🧟', 'text' => 'Tu as été infecté : tu es maintenant un loup-garou et tu gagnes avec les loups.'];
+            $lines[] = ['role' => 'infect_pere_des_loups', 'text' => 'Tu as été infecté : tu es maintenant un loup-garou et tu gagnes avec les loups.'];
         }
         if ($me->role === 'chien_loup' && $me->flag('camp')) {
-            $lines[] = ['icon' => '🐕', 'text' => 'Tu as choisi le camp : '.($me->flag('camp') === 'loups' ? 'les loups-garous.' : 'le village.')];
+            $lines[] = ['role' => 'chien_loup', 'text' => 'Tu as choisi le camp : '.($me->flag('camp') === 'loups' ? 'les loups-garous.' : 'le village.')];
         }
         if ($me->role === 'enfant_sauvage' && $e->get($game, 'wild_model')) {
-            $lines[] = ['icon' => '🧒', 'text' => 'Ton modèle est '.$e->label($game, $e->get($game, 'wild_model')).'.'.($e->isWolf($me) ? ' Il est mort : tu es devenu loup-garou.' : '')];
+            $lines[] = ['role' => 'enfant_sauvage', 'text' => 'Ton modèle est '.$e->label($game, $e->get($game, 'wild_model')).'.'.($e->isWolf($me) ? ' Il est mort : tu es devenu loup-garou.' : '')];
         }
 
         $lovers = $e->get($game, 'lovers', []);
         if (in_array($me->id, $lovers, true)) {
             $partner = collect($lovers)->first(fn ($id) => $id !== $me->id);
-            $lines[] = ['icon' => '💘', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi.'];
+            $lines[] = ['role' => 'cupidon', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi.'];
         }
 
         if (in_array($me->role, ['freres', 'soeurs'], true) && $started) {
             $kin = $others($game->players->where('role', $me->role));
-            $lines[] = ['icon' => $me->role === 'freres' ? '👬' : '👭', 'text' => ($me->role === 'freres' ? 'Tes frères : ' : 'Ta sœur : ').$kin.'.'];
+            $lines[] = ['role' => $me->role, 'text' => ($me->role === 'freres' ? 'Tes frères : ' : 'Ta sœur : ').$kin.'.'];
         }
 
         if ($me->flag('charmed')) {
-            $lines[] = ['icon' => '🎶', 'text' => 'Tu as été envoûté par le joueur de flûte.'];
+            $lines[] = ['role' => 'joueur_de_flute', 'text' => 'Tu as été envoûté par le joueur de flûte.'];
         }
         if ($me->role === 'joueur_de_flute') {
             $charmed = $game->players->filter(fn (GamePlayer $p) => $p->flag('charmed'));
             if ($charmed->isNotEmpty()) {
-                $lines[] = ['icon' => '🎶', 'text' => 'Joueurs envoûtés : '.$others($charmed).'.'];
+                $lines[] = ['role' => 'joueur_de_flute', 'text' => 'Joueurs envoûtés : '.$others($charmed).'.'];
             }
         }
         if ($me->flag('no_vote')) {
@@ -490,13 +490,13 @@ class GameView
         }
         if ($me->role === 'sorciere') {
             $witch = $e->get($game, 'witch');
-            $lines[] = ['icon' => '🧪', 'text' => 'Potion de vie : '.($witch['life'] ? 'disponible' : 'utilisée').' · potion de mort : '.($witch['death'] ? 'disponible' : 'utilisée').'.'];
+            $lines[] = ['role' => 'sorciere', 'text' => 'Potion de vie : '.($witch['life'] ? 'disponible' : 'utilisée').' · potion de mort : '.($witch['death'] ? 'disponible' : 'utilisée').'.'];
         }
         if ($me->role === 'infect_pere_des_loups' && $e->get($game, 'infect_used')) {
-            $lines[] = ['icon' => '🧟', 'text' => 'Tu as déjà utilisé ton pouvoir d\'infection.'];
+            $lines[] = ['role' => 'infect_pere_des_loups', 'text' => 'Tu as déjà utilisé ton pouvoir d\'infection.'];
         }
         if ($e->get($game, 'powers_lost') && config("loupgarou.roles.{$me->role}.team") === 'village' && $me->role !== 'villageois') {
-            $lines[] = ['icon' => '👴', 'text' => 'L\'ancien est mort par le vote : les villageois ont perdu leurs pouvoirs.'];
+            $lines[] = ['role' => 'ancien', 'text' => 'L\'ancien est mort par le vote : les villageois ont perdu leurs pouvoirs.'];
         }
 
         // Historique des visions de la voyante / du renard.
@@ -505,8 +505,8 @@ class GameView
                 ->orderBy('night')->get()
                 ->each(function (GameAction $a) use (&$lines, $game, $e, $me) {
                     $lines[] = $me->role === 'voyante'
-                        ? ['icon' => '🔮', 'text' => "Nuit {$a->night} : ".$e->label($game, $a->target_id).' est '.config("loupgarou.roles.{$a->data['role']}.label").'.']
-                        : ['icon' => '🦊', 'text' => "Nuit {$a->night} : groupe de ".$e->label($game, $a->target_id).' → '.($a->data['wolf'] ? 'au moins un loup' : 'aucun loup').'.'];
+                        ? ['role' => 'voyante', 'text' => "Nuit {$a->night} : ".$e->label($game, $a->target_id).' est '.config("loupgarou.roles.{$a->data['role']}.label").'.']
+                        : ['role' => 'renard', 'text' => "Nuit {$a->night} : groupe de ".$e->label($game, $a->target_id).' → '.($a->data['wolf'] ? 'au moins un loup' : 'aucun loup').'.'];
                 });
         }
 
