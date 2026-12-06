@@ -57,8 +57,8 @@
 
 @if ($isMaster && $game->isWaiting() && $game->players->count() < $game->max_players)
     <div class="mb-6 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-mute">
-        Tu es le maître du jeu. Tu pourras lancer la partie quand les {{ $game->max_players }} places seront prises ;
-        les rôles seront alors distribués au hasard.
+        Tu es le maître du jeu. Il manque encore {{ $game->max_players - $game->players->count() }} joueur(s) :
+        tu pourras lancer la partie quand les {{ $game->max_players }} places seront prises, et les rôles seront alors distribués au hasard.
     </div>
 @endif
 
@@ -69,6 +69,7 @@
             <p class="text-xs uppercase tracking-widest text-mute">Ton rôle · joueur n°{{ $me->number }}</p>
             <p class="font-display text-2xl font-bold text-gold">{{ $me->role_label }}</p>
             <p class="text-sm text-mute">{{ $rolesConfig[$me->role]['description'] ?? '' }}</p>
+            <p class="mt-1 text-xs text-mute">{{ config('loupgarou.teams.'.($rolesConfig[$me->role]['team'] ?? '')) }}</p>
         </div>
     </div>
 @endif

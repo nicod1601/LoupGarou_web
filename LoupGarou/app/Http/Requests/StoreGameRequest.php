@@ -39,6 +39,25 @@ class StoreGameRequest extends FormRequest
             }
 
             $counts = $roles->map(fn ($n) => (int) $n)->filter(fn ($n) => $n > 0);
+
+            // Limites propres à chaque rôle (ex. une seule voyante, 3 frères).
+            foreach ($counts as $key => $n) {
+                $label = $known[$key]['label'];
+                $maxFor = $known[$key]['max'] ?? null;
+                $step = $known[$key]['step'] ?? 1;
+
+                if ($maxFor !== null && $n > $maxFor) {
+                    $validator->errors()->add('roles', "$label : $maxFor maximum par partie.");
+
+                    return;
+                }
+                if ($step > 1 && $n % $step !== 0) {
+                    $validator->errors()->add('roles', "$label : le nombre doit être un multiple de $step.");
+
+                    return;
+                }
+            }
+
             $total = $counts->sum();
             $max = (int) $this->input('max_players');
 

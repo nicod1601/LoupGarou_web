@@ -88,6 +88,47 @@ class GameTest extends TestCase
             ->assertSessionHasErrors('roles');
     }
 
+    public function test_unique_role_cannot_be_taken_twice(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('games.store'), $this->payload($user, ['roles' => ['loup_garou' => 2, 'villageois' => 2, 'voyante' => 2]]))
+            ->assertSessionHasErrors(['roles' => 'Voyante : 1 maximum par partie.']);
+
+        $this->assertDatabaseCount('games', 0);
+    }
+
+    public function test_brothers_must_come_in_threes(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('games.store'), $this->payload($user, ['roles' => ['loup_garou' => 1, 'freres' => 2, 'villageois' => 3]]))
+            ->assertSessionHasErrors(['roles' => 'Frères : le nombre doit être un multiple de 3.']);
+
+        $this->assertDatabaseCount('games', 0);
+    }
+
+    public function test_game_with_wolf_variants_and_brothers_is_created(): void
+    {
+        $user = User::factory()->create();
+        $roles = ['loup_blanc' => 1, 'freres' => 3, 'villageois' => 2];
+
+        $this->actingAs($user)->post(route('games.store'), $this->payload($user, ['roles' => $roles]))
+            ->assertRedirect();
+
+        $this->assertEquals($roles, Game::firstOrFail()->roles->pluck('count', 'role')->all());
+    }
+
+    public function test_create_form_lists_roles_grouped_by_team(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('games.create'))
+            ->assertOk()
+            ->assertSeeInOrder(['Camp des loups-garous', 'Infect père des loups', 'Camp du village', 'Salvateur', 'Solitaires', 'Joueur de flûte']);
+    }
+
     public function test_player_joins_and_gets_lowest_free_number(): void
     {
         $game = $this->makeGame(User::factory()->create(), null, 2);
