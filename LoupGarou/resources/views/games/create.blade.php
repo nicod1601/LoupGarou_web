@@ -47,20 +47,25 @@
                 </span>
             </div>
 
-            <div class="grid gap-3 sm:grid-cols-2">
-                @foreach ($roles as $key => $role)
-                    <div class="flex items-center gap-3 rounded-xl border border-line bg-panel-2 p-3">
-                        <span class="text-2xl">{{ $role['icon'] }}</span>
-                        <div class="min-w-0 flex-1">
-                            <label for="role-{{ $key }}" class="block truncate text-sm font-semibold">{{ $role['label'] }}</label>
-                            <p class="truncate text-xs text-mute" title="{{ $role['description'] }}">{{ $role['description'] }}</p>
+            @foreach ($teams as $teamKey => $teamLabel)
+                <h3 class="mb-2 mt-5 font-display text-sm font-semibold uppercase tracking-wider text-gold first:mt-0">{{ $teamLabel }}</h3>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    @foreach ($roles as $key => $role)
+                        @continue($role['team'] !== $teamKey)
+                        @php $step = $role['step'] ?? 1; $cap = $role['max'] ?? $maxPlayers; @endphp
+                        <div class="flex items-center gap-3 rounded-xl border border-line bg-panel-2 p-3">
+                            <span class="text-2xl">{{ $role['icon'] }}</span>
+                            <div class="min-w-0 flex-1">
+                                <label for="role-{{ $key }}" class="block text-sm font-semibold">{{ $role['label'] }}</label>
+                                <p class="text-xs leading-snug text-mute">{{ $role['description'] }}</p>
+                            </div>
+                            <input id="role-{{ $key }}" name="roles[{{ $key }}]" type="number" min="0" max="{{ $cap }}" step="{{ $step }}" data-role-count
+                                   value="{{ old("roles.$key", $role['default']) }}" class="input !w-16 text-center">
                         </div>
-                        <input id="role-{{ $key }}" name="roles[{{ $key }}]" type="number" min="0" max="{{ $maxPlayers }}" data-role-count
-                               value="{{ old("roles.$key", $role['default']) }}" class="input !w-16 text-center">
-                    </div>
-                @endforeach
-            </div>
-            <p class="hint">Le total des rôles doit être égal au nombre de places, avec au moins un loup-garou.</p>
+                    @endforeach
+                </div>
+            @endforeach
+            <p class="hint">Le total des rôles doit être égal au nombre de places, avec au moins un loup-garou. Frères : 3 cartes, sœurs : 2 cartes.</p>
             @error('roles') <p class="error">{{ $message }}</p> @enderror
             @error('roles.*') <p class="error">{{ $message }}</p> @enderror
         </div>

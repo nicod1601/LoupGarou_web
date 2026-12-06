@@ -36,6 +36,7 @@ class GameController extends Controller
         return view('games.create', [
             'users' => User::orderBy('pseudo')->get(['id', 'pseudo']),
             'roles' => config('loupgarou.roles'),
+            'teams' => config('loupgarou.teams'),
             'minPlayers' => config('loupgarou.min_players'),
             'maxPlayers' => config('loupgarou.max_players'),
         ]);
