@@ -2,7 +2,7 @@
 @section('title', 'Administration')
 
 @section('content')
-<h1 class="font-display text-3xl font-bold">Administration</h1>
+<h1 class="page-title">Administration</h1>
 
 <h2 class="mb-3 mt-8 font-display text-lg font-semibold text-gold">Utilisateurs ({{ $users->count() }})</h2>
 <div class="panel overflow-x-auto !p-0">

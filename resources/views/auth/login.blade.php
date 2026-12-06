@@ -4,8 +4,8 @@
 @section('content')
 <div class="mx-auto max-w-md">
     <div class="mb-6 text-center">
-        <p class="text-5xl">🌕</p>
-        <h1 class="mt-3 font-display text-3xl font-bold">Connexion</h1>
+        <img src="{{ asset('images/logo.svg') }}" alt="" class="mx-auto size-20">
+        <h1 class="page-title mt-3">Connexion</h1>
         <p class="mt-1 text-sm text-mute">Le village t'attend.</p>
     </div>
 

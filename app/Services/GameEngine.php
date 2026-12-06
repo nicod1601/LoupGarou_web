@@ -877,7 +877,7 @@ class GameEngine
         $player->save();
 
         $name = $this->label($game, $player->id);
-        $this->log($game, "☠️ $name est mort(e). Il/elle était {$player->role_icon} {$player->role_label}.");
+        $this->log($game, "☠️ $name est mort(e). Il/elle était {$player->role_label}.");
 
         if ($this->isWolf($player)) {
             $this->set($game, 'wolf_died', true);

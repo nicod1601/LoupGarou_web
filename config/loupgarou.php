@@ -21,7 +21,7 @@ return [
         'loup_garou' => [
             'label' => 'Loup-garou',
             'team' => 'loups',
-            'icon' => '🐺',
+            'image' => 'images/roles/loup_garou.svg',
             'description' => 'Dévore un villageois chaque nuit avec les autres loups.',
             'default' => 1,
             'max' => null,
@@ -30,7 +30,7 @@ return [
         'grand_mechant_loup' => [
             'label' => 'Grand méchant loup',
             'team' => 'loups',
-            'icon' => '🐺',
+            'image' => 'images/roles/grand_mechant_loup.svg',
             'description' => 'Tant qu\'aucun loup n\'est mort, dévore une 2e victime chaque nuit.',
             'default' => 0,
             'max' => 1,
@@ -39,7 +39,7 @@ return [
         'infect_pere_des_loups' => [
             'label' => 'Infect père des loups',
             'team' => 'loups',
-            'icon' => '🧟',
+            'image' => 'images/roles/infect_pere_des_loups.svg',
             'description' => 'Une fois par partie, transforme la victime des loups en loup-garou.',
             'default' => 0,
             'max' => 1,
@@ -48,7 +48,7 @@ return [
         'loup_blanc' => [
             'label' => 'Loup blanc',
             'team' => 'loups',
-            'icon' => '🤍',
+            'image' => 'images/roles/loup_blanc.svg',
             'description' => 'Loup qui, une nuit sur deux, peut dévorer un autre loup. Gagne seul.',
             'default' => 0,
             'max' => 1,
@@ -57,7 +57,7 @@ return [
         'villageois' => [
             'label' => 'Villageois',
             'team' => 'village',
-            'icon' => '🧑‍🌾',
+            'image' => 'images/roles/villageois.svg',
             'description' => 'Aucun pouvoir, mais son vote compte.',
             'default' => 2,
             'max' => null,
@@ -66,7 +66,7 @@ return [
         'voyante' => [
             'label' => 'Voyante',
             'team' => 'village',
-            'icon' => '🔮',
+            'image' => 'images/roles/voyante.svg',
             'description' => 'Découvre le rôle d\'un joueur chaque nuit.',
             'default' => 0,
             'max' => 1,
@@ -75,7 +75,7 @@ return [
         'sorciere' => [
             'label' => 'Sorcière',
             'team' => 'village',
-            'icon' => '🧪',
+            'image' => 'images/roles/sorciere.svg',
             'description' => 'Possède une potion de vie et une potion de mort, à usage unique.',
             'default' => 0,
             'max' => 1,
@@ -84,7 +84,7 @@ return [
         'chasseur' => [
             'label' => 'Chasseur',
             'team' => 'village',
-            'icon' => '🏹',
+            'image' => 'images/roles/chasseur.svg',
             'description' => 'À sa mort, il emporte immédiatement un joueur avec lui.',
             'default' => 0,
             'max' => 1,
@@ -93,7 +93,7 @@ return [
         'cupidon' => [
             'label' => 'Cupidon',
             'team' => 'village',
-            'icon' => '💘',
+            'image' => 'images/roles/cupidon.svg',
             'description' => 'Lie deux joueurs par l\'amour dès la première nuit.',
             'default' => 0,
             'max' => 1,
@@ -102,7 +102,7 @@ return [
         'petite_fille' => [
             'label' => 'Petite fille',
             'team' => 'village',
-            'icon' => '👧',
+            'image' => 'images/roles/petite_fille.svg',
             'description' => 'Peut espionner les loups-garous pendant la nuit.',
             'default' => 0,
             'max' => 1,
@@ -111,7 +111,7 @@ return [
         'salvateur' => [
             'label' => 'Salvateur',
             'team' => 'village',
-            'icon' => '🛡️',
+            'image' => 'images/roles/salvateur.svg',
             'description' => 'Protège un joueur chaque nuit, jamais le même deux nuits de suite.',
             'default' => 0,
             'max' => 1,
@@ -120,7 +120,7 @@ return [
         'ancien' => [
             'label' => 'Ancien',
             'team' => 'village',
-            'icon' => '👴',
+            'image' => 'images/roles/ancien.svg',
             'description' => 'Survit à la première attaque des loups. Sa mort fait perdre leurs pouvoirs aux villageois.',
             'default' => 0,
             'max' => 1,
@@ -129,7 +129,7 @@ return [
         'bouc_emissaire' => [
             'label' => 'Bouc émissaire',
             'team' => 'village',
-            'icon' => '🐐',
+            'image' => 'images/roles/bouc_emissaire.svg',
             'description' => 'En cas d\'égalité au vote du village, c\'est lui qui est éliminé.',
             'default' => 0,
             'max' => 1,
@@ -138,7 +138,7 @@ return [
         'idiot_du_village' => [
             'label' => 'Idiot du village',
             'team' => 'village',
-            'icon' => '🤪',
+            'image' => 'images/roles/idiot_du_village.svg',
             'description' => 'S\'il est désigné par le vote, il survit mais perd son droit de vote.',
             'default' => 0,
             'max' => 1,
@@ -147,7 +147,7 @@ return [
         'corbeau' => [
             'label' => 'Corbeau',
             'team' => 'village',
-            'icon' => '🐦‍⬛',
+            'image' => 'images/roles/corbeau.svg',
             'description' => 'Désigne un joueur suspect qui reçoit 2 voix supplémentaires.',
             'default' => 0,
             'max' => 1,
@@ -156,7 +156,7 @@ return [
         'montreur_d_ours' => [
             'label' => 'Montreur d\'ours',
             'team' => 'village',
-            'icon' => '🐻',
+            'image' => 'images/roles/montreur_d_ours.svg',
             'description' => 'Son ours grogne chaque matin si un de ses voisins est un loup.',
             'default' => 0,
             'max' => 1,
@@ -165,7 +165,7 @@ return [
         'renard' => [
             'label' => 'Renard',
             'team' => 'village',
-            'icon' => '🦊',
+            'image' => 'images/roles/renard.svg',
             'description' => 'Flaire un groupe de 3 joueurs : y a-t-il au moins un loup ?',
             'default' => 0,
             'max' => 1,
@@ -174,7 +174,7 @@ return [
         'servante_devouee' => [
             'label' => 'Servante dévouée',
             'team' => 'village',
-            'icon' => '🧹',
+            'image' => 'images/roles/servante_devouee.svg',
             'description' => 'Peut prendre le rôle d\'un joueur éliminé avant sa révélation.',
             'default' => 0,
             'max' => 1,
@@ -183,7 +183,7 @@ return [
         'juge_begue' => [
             'label' => 'Juge bègue',
             'team' => 'village',
-            'icon' => '⚖️',
+            'image' => 'images/roles/juge_begue.svg',
             'description' => 'Une fois par partie, peut déclencher un second vote immédiat.',
             'default' => 0,
             'max' => 1,
@@ -192,7 +192,7 @@ return [
         'chevalier_epee_rouillee' => [
             'label' => 'Chevalier à l\'épée rouillée',
             'team' => 'village',
-            'icon' => '⚔️',
+            'image' => 'images/roles/chevalier_epee_rouillee.svg',
             'description' => 'Tué par les loups, il blesse mortellement le loup à sa gauche.',
             'default' => 0,
             'max' => 1,
@@ -201,7 +201,7 @@ return [
         'comedien' => [
             'label' => 'Comédien',
             'team' => 'village',
-            'icon' => '🎭',
+            'image' => 'images/roles/comedien.svg',
             'description' => 'Chaque nuit, peut jouer l\'un des rôles tirés par le maître du jeu.',
             'default' => 0,
             'max' => 1,
@@ -210,7 +210,7 @@ return [
         'enfant_sauvage' => [
             'label' => 'Enfant sauvage',
             'team' => 'village',
-            'icon' => '🧒',
+            'image' => 'images/roles/enfant_sauvage.svg',
             'description' => 'Choisit un modèle ; si celui-ci meurt, il devient loup-garou.',
             'default' => 0,
             'max' => 1,
@@ -219,7 +219,7 @@ return [
         'chien_loup' => [
             'label' => 'Chien-loup',
             'team' => 'village',
-            'icon' => '🐕',
+            'image' => 'images/roles/chien_loup.svg',
             'description' => 'Choisit lui-même s\'il rejoint le village ou les loups.',
             'default' => 0,
             'max' => 1,
@@ -228,7 +228,7 @@ return [
         'freres' => [
             'label' => 'Frères',
             'team' => 'village',
-            'icon' => '👬',
+            'image' => 'images/roles/freres.svg',
             'description' => 'Trois frères qui se reconnaissent dès la première nuit.',
             'default' => 0,
             'max' => 3,
@@ -237,7 +237,7 @@ return [
         'soeurs' => [
             'label' => 'Sœurs',
             'team' => 'village',
-            'icon' => '👭',
+            'image' => 'images/roles/soeurs.svg',
             'description' => 'Deux sœurs qui se reconnaissent dès la première nuit.',
             'default' => 0,
             'max' => 2,
@@ -246,7 +246,7 @@ return [
         'joueur_de_flute' => [
             'label' => 'Joueur de flûte',
             'team' => 'solo',
-            'icon' => '🎶',
+            'image' => 'images/roles/joueur_de_flute.svg',
             'description' => 'Envoûte deux joueurs par nuit. Gagne seul quand tous les vivants sont envoûtés.',
             'default' => 0,
             'max' => 1,
@@ -255,7 +255,7 @@ return [
         'ange' => [
             'label' => 'Ange',
             'team' => 'solo',
-            'icon' => '😇',
+            'image' => 'images/roles/ange.svg',
             'description' => 'Gagne seul s\'il est éliminé dès le premier vote ou la première nuit.',
             'default' => 0,
             'max' => 1,
@@ -264,7 +264,7 @@ return [
         'bouffon' => [
             'label' => 'Bouffon',
             'team' => 'solo',
-            'icon' => '🤡',
+            'image' => 'images/roles/bouffon.svg',
             'description' => 'Gagne seul s\'il se fait éliminer par le vote du village.',
             'default' => 0,
             'max' => 1,

@@ -4,7 +4,7 @@
 @section('content')
 <div class="mb-4">
     <a href="{{ route('games.index') }}" class="text-sm text-mute hover:text-moon">← Toutes les parties</a>
-    <h1 class="mt-1 font-display text-3xl font-bold">{{ $game->name }}</h1>
+    <h1 class="page-title mt-1">{{ $game->name }}</h1>
 </div>
 
 {{-- Tout l'écran est dans games/live : il se met à jour tout seul (voir resources/js/app.js). --}}

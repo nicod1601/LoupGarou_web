@@ -8,13 +8,16 @@
             <span class="absolute right-1.5 top-1.5 text-sm" title="Éliminé">💀</span>
         @endunless
         @if (($showRole || ! $seat->is_alive) && $seat->role)
-            <p class="mt-1 text-xs text-gold">{{ $seat->role_icon }} {{ $seat->role_label }}</p>
+            <div class="mt-2 flex flex-col items-center gap-1 text-[11px] font-medium leading-tight text-gold sm:text-xs">
+                <x-role-icon :role="$seat->role" class="size-9 sm:size-11" />
+                <span>{{ $seat->role_label }}</span>
+            </div>
         @endif
     </div>
 @else
     <div class="seat seat-empty">
         <span class="seat-number">{{ $seat }}</span>
-        <div class="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-line text-2xl sm:h-20 sm:w-20">?</div>
+        <div class="flex size-14 items-center justify-center rounded-lg border border-dashed border-line text-2xl sm:size-20">?</div>
         <p class="seat-name">Place libre</p>
     </div>
 @endif

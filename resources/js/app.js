@@ -19,6 +19,12 @@ if (form) {
     const box = form.querySelector('[data-role-box]');
 
     const refresh = () => {
+        inputs.forEach((input) => {
+            const row = input.closest('[data-role-row]');
+            if (row) {
+                row.dataset.active = String((parseInt(input.value, 10) || 0) > 0);
+            }
+        });
         const sum = inputs.reduce((n, i) => n + (parseInt(i.value, 10) || 0), 0);
         const wanted = parseInt(places.value, 10) || 0;
         total.textContent = sum;
@@ -27,6 +33,19 @@ if (form) {
     };
 
     [places, ...inputs].forEach((el) => el.addEventListener('input', refresh));
+
+    // Boutons + / − : respectent min, max et le pas de chaque rôle (3 frères, 2 sœurs).
+    form.querySelectorAll('[data-step]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const input = button.parentElement.querySelector('[data-role-count]');
+            const step = parseInt(button.dataset.step, 10);
+            const min = parseInt(input.min, 10) || 0;
+            const max = parseInt(input.max, 10) || Infinity;
+            const next = (parseInt(input.value, 10) || 0) + step;
+            input.value = Math.min(max, Math.max(min, next));
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    });
     refresh();
 }
 
