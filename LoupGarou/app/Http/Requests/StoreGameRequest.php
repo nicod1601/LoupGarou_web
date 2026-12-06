@@ -1,0 +1,92 @@
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreGameRequest extends FormRequest
+{
+    public function rules(): array
+    {
+        $min = config('loupgarou.min_players');
+        $max = config('loupgarou.max_players');
+        $roleKeys = array_keys(config('loupgarou.roles'));
+
+        return [
+            'name' => ['required', 'string', 'min:3', 'max:40'],
+            'max_players' => ['required', 'integer', "min:$min", "max:$max"],
+            'master_id' => ['required', 'integer', 'exists:users,id'],
+            'roles' => ['required', 'array'],
+            'roles.*' => ['nullable', 'integer', 'min:0', 'max:'.$max],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [function (Validator $validator) {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $known = config('loupgarou.roles');
+            $roles = collect($this->input('roles', []));
+
+            if ($roles->keys()->diff(array_keys($known))->isNotEmpty()) {
+                $validator->errors()->add('roles', 'Rôle inconnu.');
+
+                return;
+            }
+
+            $counts = $roles->map(fn ($n) => (int) $n)->filter(fn ($n) => $n > 0);
+            $total = $counts->sum();
+            $max = (int) $this->input('max_players');
+
+            if ($total !== $max) {
+                $validator->errors()->add(
+                    'roles',
+                    "Le total des rôles ($total) doit être égal au nombre de places ($max)."
+                );
+
+                return;
+            }
+
+            $wolves = $counts->only(
+                collect($known)->where('team', 'loups')->keys()->all()
+            )->sum();
+
+            if ($wolves < 1) {
+                $validator->errors()->add('roles', 'Il faut au moins un loup-garou.');
+            } elseif ($wolves >= $total) {
+                $validator->errors()->add('roles', 'Il faut aussi des rôles du village.');
+            }
+        }];
+    }
+
+    /** @return array<int, array<string, int>> rôle => nombre, sans les zéros */
+    public function roleCounts(): array
+    {
+        return collect($this->validated('roles'))
+            ->map(fn ($n) => (int) $n)
+            ->filter(fn ($n) => $n > 0)
+            ->all();
+    }
+
+    public function messages(): array
+    {
+        return [
+            'name.required' => 'Donne un nom à ta partie.',
+            'name.min' => 'Le nom doit faire au moins 3 caractères.',
+            'name.max' => 'Le nom ne peut pas dépasser 40 caractères.',
+            'max_players.required' => 'Indique le nombre de places.',
+            'max_players.min' => 'Il faut au moins :min joueurs.',
+            'max_players.max' => 'Maximum :max joueurs.',
+            'max_players.integer' => 'Le nombre de places doit être un nombre entier.',
+            'master_id.required' => 'Choisis le maître du jeu.',
+            'master_id.exists' => 'Ce maître du jeu n\'existe pas.',
+            'roles.required' => 'Choisis les rôles de la partie.',
+            'roles.*.integer' => 'Le nombre de chaque rôle doit être un entier.',
+            'roles.*.min' => 'Le nombre de chaque rôle ne peut pas être négatif.',
+        ];
+    }
+}
