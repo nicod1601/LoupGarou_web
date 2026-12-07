@@ -14,8 +14,12 @@
             <span class="badge border-emerald-500/40 text-emerald-300">En attente · {{ $game->players->count() }}/{{ $game->max_players }}</span>
         @endif
         <span class="badge">
-            <img src="{{ $game->master->avatar_url }}" alt="" class="h-4 w-4 rounded-full object-cover">
-            Maître du jeu : {{ $game->master->pseudo }}
+            @if ($game->auto_master)
+                🤖 Maître du jeu automatique
+            @else
+                <img src="{{ $game->master->avatar_url }}" alt="" class="h-4 w-4 rounded-full object-cover">
+                Maître du jeu : {{ $game->master->pseudo }}
+            @endif
         </span>
     </div>
 
@@ -32,7 +36,7 @@
             </form>
         @endif
 
-        @if ($isMaster && $game->isWaiting())
+        @if ($isHost && $game->isWaiting())
             <form method="POST" action="{{ route('games.start', $game) }}" class="max-sm:flex-1">@csrf
                 <button class="btn btn-primary max-sm:w-full" @disabled($game->players->count() < $game->max_players)
                         title="{{ $game->players->count() < $game->max_players ? 'Il faut que toutes les places soient prises' : '' }}">
@@ -41,7 +45,13 @@
             </form>
         @endif
 
-        @if ($isMaster && $game->isOngoing())
+        @if ($isHost && $game->isEnded() && ! $nextGame)
+            <form method="POST" action="{{ route('games.relaunch', $game) }}" class="max-sm:flex-1">@csrf
+                <button class="btn btn-primary max-sm:w-full">🔁 Relancer une partie</button>
+            </form>
+        @endif
+
+        @if ($isHost && $game->isOngoing())
             <form method="POST" action="{{ route('games.master.end', $game) }}"
                   onsubmit="return confirm('Arrêter la partie maintenant ?')" class="max-sm:flex-1">@csrf
                 <button class="btn max-sm:w-full">🏁 Arrêter la partie</button>
@@ -66,9 +76,34 @@
     </div>
 @endif
 
+@if ($nextGame)
+    {{-- Les écrans ouverts sur cette partie basculent tout seuls vers la nouvelle (voir resources/js/app.js). --}}
+    <div class="panel mb-6 border-emerald-500/50 text-center" data-next-game="{{ $nextGame }}">
+        <p class="font-semibold">🔁 Une nouvelle partie a été lancée avec les mêmes joueurs.</p>
+        <a href="{{ $nextGame }}" class="btn btn-primary mt-3">Aller à la nouvelle partie</a>
+    </div>
+@endif
+
+@if ($timer)
+    @include('games._timer')
+@endif
+
+@if ($wake)
+    <span hidden data-wake></span>
+@endif
+
+@if ($recap)
+    @include('games._recap')
+@endif
+
 @if ($game->isWaiting())
     {{-- ===== Salle d'attente ===== --}}
-    @if ($isMaster && $game->players->count() < $game->max_players)
+    @if ($isHost && $game->auto_master && $game->players->count() < $game->max_players)
+        <div class="mb-6 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-mute">
+            🤖 Cette partie se joue sans maître humain. Il manque encore {{ $game->max_players - $game->players->count() }} joueur(s) :
+            tu pourras lancer la partie quand les {{ $game->max_players }} places seront prises. Ensuite, le site enchaîne tout seul la nuit, le débat et le vote.
+        </div>
+    @elseif ($isMaster && $game->players->count() < $game->max_players)
         <div class="mb-6 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-mute">
             Tu es le maître du jeu. Il manque encore {{ $game->max_players - $game->players->count() }} joueur(s) :
             tu pourras lancer la partie quand les {{ $game->max_players }} places seront prises, et les rôles seront alors distribués au hasard.

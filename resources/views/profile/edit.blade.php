@@ -11,16 +11,85 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-2 gap-3">
-        <div class="panel !p-4 text-center">
-            <p class="font-display text-3xl font-bold text-gold">{{ $user->games_count }}</p>
-            <p class="text-sm text-mute">{{ $user->games_count > 1 ? 'parties jouées' : 'partie jouée' }}</p>
+    {{-- ===== Statistiques (parties terminées) ===== --}}
+    <section class="space-y-3" aria-labelledby="stats-title">
+        <h2 id="stats-title" class="section-title">Mes statistiques</h2>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div class="panel !p-4 text-center">
+                <p class="font-display text-3xl font-bold text-gold">{{ $stats['played'] }}</p>
+                <p class="text-sm text-mute">{{ $stats['played'] > 1 ? 'parties jouées' : 'partie jouée' }}</p>
+            </div>
+            <div class="panel !p-4 text-center">
+                <p class="font-display text-3xl font-bold text-gold">{{ $stats['wins'] }}</p>
+                <p class="text-sm text-mute">{{ $stats['wins'] > 1 ? 'victoires' : 'victoire' }}{{ $stats['rate'] !== null ? ' · '.$stats['rate'].' %' : '' }}</p>
+            </div>
+            <div class="panel !p-4 text-center">
+                <p class="font-display text-3xl font-bold text-gold">{{ $stats['survived'] }}</p>
+                <p class="text-sm text-mute">fois en vie à la fin</p>
+            </div>
+            <div class="panel !p-4 text-center">
+                <p class="font-display text-3xl font-bold text-gold">{{ $user->mastered_games_count }}</p>
+                <p class="text-sm text-mute">{{ $user->mastered_games_count > 1 ? 'parties menées' : 'partie menée' }} comme maître</p>
+            </div>
         </div>
-        <div class="panel !p-4 text-center">
-            <p class="font-display text-3xl font-bold text-gold">{{ $user->mastered_games_count }}</p>
-            <p class="text-sm text-mute">{{ $user->mastered_games_count > 1 ? 'parties menées' : 'partie menée' }} comme maître</p>
-        </div>
-    </div>
+
+        @if ($stats['played'] === 0)
+            <p class="panel !p-4 text-sm text-mute">Pas encore de partie terminée : tes victoires, tes camps et tes rôles préférés apparaîtront ici.</p>
+        @else
+            <div class="grid gap-3 sm:grid-cols-2">
+                <div class="panel !p-4">
+                    <h3 class="text-sm font-semibold">Par camp</h3>
+                    <ul class="mt-3 space-y-3 text-sm">
+                        @foreach ($stats['camps'] as $team => $camp)
+                            @continue($camp['played'] === 0)
+                            <li>
+                                <div class="flex items-center justify-between gap-3">
+                                    <span>{{ $camp['label'] }}</span>
+                                    <span class="text-xs text-mute">{{ $camp['wins'] }} / {{ $camp['played'] }} {{ $camp['wins'] > 1 ? 'gagnées' : 'gagnée' }}</span>
+                                </div>
+                                <div class="meter mt-1.5" role="presentation"><span style="width: {{ round($camp['wins'] / $camp['played'] * 100) }}%"></span></div>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+
+                <div class="panel !p-4">
+                    <h3 class="text-sm font-semibold">Rôles les plus joués</h3>
+                    <ul class="mt-3 space-y-2 text-sm">
+                        @foreach ($stats['roles'] as $row)
+                            <li class="flex items-center gap-2.5">
+                                <x-role-icon :role="$row['role']" class="size-8" />
+                                <span class="min-w-0 flex-1 truncate">{{ $row['label'] }}</span>
+                                <span class="badge">× {{ $row['count'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+
+            <div class="panel !p-4">
+                <h3 class="text-sm font-semibold">Dernières parties</h3>
+                <ul class="mt-3 divide-y divide-line text-sm">
+                    @foreach ($stats['recent'] as $row)
+                        <li>
+                            <a href="{{ route('games.show', $row['game']) }}" class="flex items-center gap-3 py-2 hover:text-gold">
+                                <x-role-icon :role="$row['role']" class="size-8" />
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate font-semibold">{{ $row['game']->name }}</span>
+                                    <span class="block text-xs text-mute">{{ $row['label'] }} · {{ $row['game']->started_at?->locale('fr')->translatedFormat('j F Y') }}</span>
+                                </span>
+                                @if ($row['won'])
+                                    <span class="badge shrink-0 border-gold/50 text-gold">🏆 Victoire</span>
+                                @else
+                                    <span class="badge shrink-0">Défaite</span>
+                                @endif
+                            </a>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+    </section>
 
     {{-- ===== Identité : pseudo et image de profil ===== --}}
     <form method="POST" action="{{ route('profile.update') }}" enctype="multipart/form-data" class="panel space-y-5">

@@ -53,7 +53,7 @@
             @forelse ($games as $g)
                 <tr>
                     <td class="px-4 py-3 font-semibold"><a href="{{ route('games.show', $g) }}" class="hover:text-gold">{{ $g->name }}</a></td>
-                    <td class="px-4 py-3">{{ $g->master->pseudo }}</td>
+                    <td class="px-4 py-3">{{ $g->auto_master ? '🤖 Automatique' : $g->master->pseudo }}</td>
                     <td class="px-4 py-3">{{ $g->players_count }}/{{ $g->max_players }}</td>
                     <td class="px-4 py-3"><span class="badge">{{ $g->isEnded() ? 'Terminée' : ($g->isStarted() ? 'En cours' : 'En attente') }}</span></td>
                     <td class="px-4 py-3">

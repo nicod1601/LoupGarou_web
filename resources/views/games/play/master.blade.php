@@ -95,6 +95,7 @@
                 @elseif ($m['phase'] === 'vote')
                     <h2 class="mt-1 font-display text-2xl font-bold">🗳️ Vote du village</h2>
                     <p class="mt-1 text-sm text-mute">{{ $m['say'] }}</p>
+                    @include('games.play._timer_controls')
 
                     <ul class="mt-4 space-y-1 text-sm">
                         @forelse ($m['vote']['tally'] as $row)
@@ -156,6 +157,9 @@
                         {{ $m['phase'] === 'day' ? '☀️ Jour '.$game->day_number : '🏡 Le village est éveillé' }}
                     </h2>
                     <p class="mt-3 rounded-lg border border-line bg-night/60 px-4 py-3 italic">« {{ $m['say'] }} »</p>
+                    @if ($m['phase'] === 'day')
+                        @include('games.play._timer_controls')
+                    @endif
                     <form method="POST" action="{{ route($m['next']['route'], $game) }}" class="mt-4">@csrf
                         <button class="btn btn-primary w-full py-3 text-base">{{ $m['next']['label'] }}</button>
                     </form>
@@ -227,34 +231,7 @@
             </p>
 
             <div data-secret class="mt-3 space-y-3">
-                @forelse ($m['secrets']['groups'] as $group)
-                    <div class="rounded-xl border border-line bg-panel-2 p-3">
-                        <p class="flex items-center gap-2 text-sm font-semibold text-gold">
-                            <x-role-icon :role="$group['role']" class="size-7" /> {{ $group['title'] }}
-                        </p>
-                        <ul class="mt-2 space-y-1 text-sm">
-                            @foreach ($group['players'] as $gp)
-                                <li @class(['flex items-center gap-2', 'text-mute line-through' => ! $gp->is_alive])>
-                                    <span class="seat-number !static !translate-x-0 !h-6 !min-w-6 !text-xs">{{ $gp->number }}</span>
-                                    <span class="min-w-0 truncate">{{ $gp->user->pseudo }}</span>
-                                    <span class="shrink-0 text-xs text-mute">{{ $gp->role_label }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                        @if ($group['note'])
-                            <p class="mt-2 text-xs text-mute">{{ $group['note'] }}</p>
-                        @endif
-                    </div>
-                @empty
-                    <p class="text-sm text-mute">Rien de particulier pour l'instant.</p>
-                @endforelse
-
-                @foreach ($m['secrets']['notes'] as $note)
-                    <p class="flex items-start gap-2 text-sm text-mute">
-                        <x-role-icon :role="$note['role']" class="mt-0.5 size-6" />
-                        <span class="min-w-0 flex-1">{{ $note['text'] }}</span>
-                    </p>
-                @endforeach
+                @include('games.play._secrets', ['secrets' => $m['secrets']])
             </div>
         </section>
 

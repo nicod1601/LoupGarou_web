@@ -24,9 +24,9 @@
                 @error('max_players') <p class="error">{{ $message }}</p> @enderror
             </div>
 
-            <div>
+            <div data-master-field @if (old('auto_master')) hidden @endif>
                 <label for="master_id" class="label">Maître du jeu</label>
-                <select id="master_id" name="master_id" required class="input">
+                <select id="master_id" name="master_id" class="input" @disabled(old('auto_master'))>
                     @foreach ($users as $u)
                         <option value="{{ $u->id }}" @selected((int) old('master_id', auth()->id()) === $u->id)>
                             {{ $u->pseudo }}{{ $u->id === auth()->id() ? ' (moi)' : '' }}
@@ -36,7 +36,31 @@
                 <p class="hint">Il ne joue pas et n'apparaît pas dans la grille.</p>
                 @error('master_id') <p class="error">{{ $message }}</p> @enderror
             </div>
+
+            <label data-creator-plays @unless (old('auto_master')) hidden @endunless class="flex cursor-pointer items-start gap-3 self-end rounded-xl border border-line bg-panel-2 p-3">
+                <input type="checkbox" name="creator_plays" value="1" @checked(old('creator_plays', true)) class="mt-1 size-5 shrink-0 accent-gold">
+                <span>
+                    <span class="block text-sm font-semibold">Je participe à la partie</span>
+                    <span class="block text-xs leading-snug text-mute">Tu prends la place n°1.</span>
+                </span>
+            </label>
         </div>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-panel-2 p-3">
+            <input type="checkbox" name="auto_master" value="1" data-auto-master @checked(old('auto_master')) class="mt-1 size-5 shrink-0 accent-gold">
+            <span>
+                <span class="block text-sm font-semibold">🤖 Maître du jeu automatique</span>
+                <span class="block text-xs leading-snug text-mute">Pas de maître humain : le site enchaîne les étapes de la nuit, le débat et le vote. En cas d'égalité, les ex æquo se départagent au pierre-feuille-ciseaux. Les rôles qui se jouent à la voix ne sont pas disponibles.</span>
+            </span>
+        </label>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-panel-2 p-3">
+            <input type="checkbox" name="ghost_mode" value="1" @checked(old('ghost_mode')) class="mt-1 size-5 shrink-0 accent-gold">
+            <span>
+                <span class="block text-sm font-semibold">👻 Mode fantôme</span>
+                <span class="block text-xs leading-snug text-mute">Les joueurs éliminés voient tous les rôles et les secrets du maître du jeu. À activer seulement si les morts savent tenir leur langue !</span>
+            </span>
+        </label>
 
         <div>
             <div class="sticky top-[3.4rem] z-20 -mx-4 mb-3 flex items-center justify-between gap-3 border-b border-line/60 bg-panel/95 px-4 py-2.5 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
@@ -53,7 +77,7 @@
                     @foreach ($roles as $key => $role)
                         @continue($role['team'] !== $teamKey)
                         @php $step = $role['step'] ?? 1; $cap = $role['max'] ?? $maxPlayers; @endphp
-                        <div class="role-row" data-role-row data-active="{{ (int) old("roles.$key", $role['default']) > 0 ? 'true' : 'false' }}">
+                        <div class="role-row" data-role-row @if (in_array($key, $manualRoles, true)) data-manual @endif data-active="{{ (int) old("roles.$key", $role['default']) > 0 ? 'true' : 'false' }}">
                             <x-role-icon :role="$key" class="size-12 sm:size-14" />
                             <div class="min-w-0 flex-1">
                                 <label for="role-{{ $key }}" class="block text-sm font-semibold">{{ $role['label'] }}</label>

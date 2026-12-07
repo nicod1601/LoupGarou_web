@@ -14,14 +14,33 @@ class Game extends Model
 
     public const ENDED = 'ended';
 
-    protected $fillable = ['name', 'creator_id', 'master_id', 'max_players'];
+    protected $fillable = ['name', 'creator_id', 'master_id', 'max_players', 'ghost_mode', 'auto_master'];
 
     // Une partie fraîchement créée est « en attente » même avant d'être relue en base.
-    protected $attributes = ['status' => self::WAITING, 'day_number' => 0];
+    protected $attributes = ['status' => self::WAITING, 'day_number' => 0, 'ghost_mode' => false, 'auto_master' => false];
 
     protected function casts(): array
     {
-        return ['started_at' => 'datetime', 'state' => 'array'];
+        return ['started_at' => 'datetime', 'state' => 'array', 'ghost_mode' => 'boolean', 'auto_master' => 'boolean'];
+    }
+
+    /**
+     * L'hôte lance, relance et peut arrêter la partie : le maître du jeu, ou le créateur
+     * quand le maître est automatique (il ne voit aucun secret pour autant).
+     */
+    public function isHost(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        return $this->auto_master ? $user->id === $this->creator_id : $user->id === $this->master_id;
+    }
+
+    /** La partie relancée à la suite de celle-ci (mêmes joueurs, même composition). */
+    public function nextGame(): BelongsTo
+    {
+        return $this->belongsTo(Game::class, 'next_game_id');
     }
 
     public function creator(): BelongsTo

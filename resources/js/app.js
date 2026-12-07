@@ -34,6 +34,27 @@ if (form) {
 
     [places, ...inputs].forEach((el) => el.addEventListener('input', refresh));
 
+    // Maître du jeu automatique : pas de choix du maître, et les rôles joués à la voix sont grisés (remis à 0).
+    const auto = form.querySelector('[data-auto-master]');
+    const applyAuto = () => {
+        const on = auto.checked;
+        const master = form.querySelector('[data-master-field]');
+        master.hidden = on;
+        master.querySelector('select').disabled = on;
+        form.querySelector('[data-creator-plays]').hidden = !on;
+        form.querySelectorAll('[data-role-row][data-manual]').forEach((row) => {
+            row.dataset.disabled = String(on);
+            row.querySelectorAll('input, button').forEach((el) => {
+                el.disabled = on;
+            });
+            if (on) {
+                row.querySelector('[data-role-count]').value = 0;
+            }
+        });
+        refresh();
+    };
+    auto?.addEventListener('change', applyAuto);
+
     // Boutons + / − : respectent min, max et le pas de chaque rôle (3 frères, 2 sœurs).
     form.querySelectorAll('[data-step]').forEach((button) => {
         button.addEventListener('click', () => {
@@ -47,6 +68,9 @@ if (form) {
         });
     });
     refresh();
+    if (auto) {
+        applyAuto();
+    }
 }
 
 // Écran de partie : se met à jour tout seul, mais seulement quand son contenu change
@@ -161,6 +185,265 @@ if (live) {
     });
     applyReveal();
 
+    // Vibre si l'appareil le permet (téléphone) ; sans effet sur un PC.
+    // Le navigateur refuse de vibrer tant que la personne n'a pas touché la page au moins une fois.
+    const buzz = (pattern) => {
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+            return;
+        }
+        try {
+            navigator.vibrate?.(pattern);
+        } catch (error) {
+            // Vibration refusée par le navigateur : tant pis.
+        }
+    };
+
+    // ----- Sections repliables : leur état ouvert / fermé survit aux mises à jour de l'écran -----
+    const openDetails = new Map();
+    live.addEventListener(
+        'toggle',
+        (event) => {
+            if (event.target.dataset?.keep) {
+                openDetails.set(event.target.dataset.keep, event.target.open);
+            }
+        },
+        true,
+    );
+    const restoreDetails = () => {
+        live.querySelectorAll('details[data-keep]').forEach((details) => {
+            if (openDetails.has(details.dataset.keep)) {
+                details.open = openDetails.get(details.dataset.keep);
+            }
+        });
+    };
+
+    // ----- Minuteur du débat / du vote : décompte calé sur l'horloge du serveur -----
+    let clockOffset = 0;
+    const syncClock = (serverSeconds) => {
+        const value = Number(serverSeconds);
+        if (value) {
+            clockOffset = value * 1000 - Date.now();
+        }
+    };
+    syncClock(live.dataset.now);
+
+    const runningTimers = new Set();
+    const tickTimers = () => {
+        live.querySelectorAll('[data-timer]').forEach((timer) => {
+            const key = timer.dataset.endsAt;
+            const total = Number(timer.dataset.total) || 1;
+            const left = Math.max(0, Math.ceil((Number(key) * 1000 - (Date.now() + clockOffset)) / 1000));
+
+            timer.querySelector('[data-timer-text]').textContent =
+                left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Temps écoulé !';
+            const bar = timer.querySelector('[data-timer-bar]');
+            if (bar) {
+                bar.style.width = `${(left / total) * 100}%`;
+            }
+            timer.dataset.urgent = String(left > 0 && left <= 10);
+            timer.dataset.done = String(left === 0);
+
+            // On ne prévient qu'à la fin d'un décompte qu'on a vu tourner (pas en ouvrant la page après coup).
+            if (left > 0) {
+                runningTimers.add(key);
+            } else if (runningTimers.delete(key)) {
+                buzz([300, 120, 300]);
+            }
+        });
+    };
+    setInterval(tickTimers, 1000);
+
+    // ----- Carte cachée : visible seulement tant qu'on la maintient appuyée -----
+    let holding = false;
+    const applyHold = () => {
+        live.querySelectorAll('[data-hold]').forEach((element) => element.toggleAttribute('data-holding', holding));
+    };
+    const setHolding = (on) => {
+        if (holding !== on) {
+            holding = on;
+            applyHold();
+        }
+    };
+    live.addEventListener('pointerdown', (event) => {
+        if (event.target.closest('[data-hold-trigger]')) {
+            setHolding(true);
+        }
+    });
+    live.addEventListener('pointerout', (event) => {
+        const trigger = event.target.closest('[data-hold-trigger]');
+        if (trigger && !trigger.contains(event.relatedTarget)) {
+            setHolding(false);
+        }
+    });
+    ['pointerup', 'pointercancel', 'blur'].forEach((type) => window.addEventListener(type, () => setHolding(false)));
+    document.addEventListener('visibilitychange', () => setHolding(false));
+    live.addEventListener('contextmenu', (event) => {
+        if (event.target.closest('[data-hold-trigger]')) {
+            event.preventDefault();
+        }
+    });
+    live.addEventListener('keydown', (event) => {
+        if ((event.key === ' ' || event.key === 'Enter') && event.target.matches('[data-hold-trigger]')) {
+            event.preventDefault();
+            setHolding(true);
+        }
+    });
+    live.addEventListener('keyup', (event) => {
+        if (event.target.matches('[data-hold-trigger]')) {
+            setHolding(false);
+        }
+    });
+
+    // ----- Notes de suspicion : privées, gardées sur cet appareil -----
+    const notesKey = `loupgarou-notes:${live.dataset.game}`;
+    const noteCycle = ['', '🐺', '😇', '❓'];
+    let notes = {};
+    try {
+        notes = JSON.parse(window.localStorage.getItem(notesKey) ?? '{}') ?? {};
+    } catch (error) {
+        notes = {};
+    }
+    const applyNotes = () => {
+        live.querySelectorAll('[data-note-for]').forEach((button) => {
+            const note = notes[button.dataset.noteFor] ?? '';
+            button.textContent = note || '✎';
+            button.dataset.empty = String(!note);
+        });
+        live.querySelectorAll('[data-note-show]').forEach((badge) => {
+            const note = notes[badge.dataset.noteShow] ?? '';
+            badge.textContent = note;
+            badge.hidden = !note;
+        });
+    };
+    live.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-note-for]');
+        if (!button) {
+            return;
+        }
+        const id = button.dataset.noteFor;
+        const next = noteCycle[(noteCycle.indexOf(notes[id] ?? '') + 1) % noteCycle.length];
+        if (next) {
+            notes[id] = next;
+        } else {
+            delete notes[id];
+        }
+        try {
+            window.localStorage.setItem(notesKey, JSON.stringify(notes));
+        } catch (error) {
+            // Sans stockage, les notes durent jusqu'au rechargement de la page.
+        }
+        applyNotes();
+    });
+
+    // ----- « À toi de jouer » : titre de l'onglet + vibration (une seule fois par action) -----
+    const baseTitle = document.title;
+    const attentionKey = `loupgarou-attention:${live.dataset.game}`;
+    const checkAttention = () => {
+        const marker = live.querySelector('[data-attention]');
+        if (!marker) {
+            document.title = baseTitle;
+
+            return;
+        }
+        document.title = `🔔 À toi de jouer · ${baseTitle}`;
+
+        let last = null;
+        try {
+            last = window.sessionStorage.getItem(attentionKey);
+            window.sessionStorage.setItem(attentionKey, marker.dataset.attention);
+        } catch (error) {
+            // Sans stockage, on peut vibrer une fois de plus après un rechargement.
+        }
+        // La nuit, pas de vibration : le bruit trahirait qui se réveille.
+        if (last !== marker.dataset.attention && marker.dataset.attentionNight !== '1') {
+            buzz([200, 100, 200]);
+        }
+    };
+
+    // ----- Écran allumé pendant la partie (Wake Lock) -----
+    let wakeLock = null;
+    let wakeRequest = null;
+    const keepAwake = async () => {
+        if (!('wakeLock' in navigator)) {
+            return;
+        }
+        const wanted = Boolean(live.querySelector('[data-wake]')) && document.visibilityState === 'visible';
+        if (wanted && !wakeLock && !wakeRequest) {
+            try {
+                wakeRequest = navigator.wakeLock.request('screen');
+                wakeLock = await wakeRequest;
+                wakeLock.addEventListener('release', () => {
+                    wakeLock = null;
+                });
+            } catch (error) {
+                wakeLock = null;
+            } finally {
+                wakeRequest = null;
+            }
+        } else if (!wanted && wakeLock) {
+            wakeLock.release();
+            wakeLock = null;
+        }
+    };
+    document.addEventListener('visibilitychange', keepAwake);
+
+    // ----- Lucioles (maître automatique) -----
+    // La nuit, tous les vivants cliquent des points qui apparaissent au hasard (où et quand) :
+    // de l'extérieur, celui qui joue son rôle ne se distingue pas de ceux qui dorment.
+    const fireflyKey = (zone) => `loupgarou-fireflies:${zone.dataset.fireflies}`;
+    const fireflyScore = (zone) => {
+        try {
+            return Number(sessionStorage.getItem(fireflyKey(zone))) || 0;
+        } catch (error) {
+            return 0;
+        }
+    };
+    const showFireflyScore = () => {
+        const zone = live.querySelector('[data-fireflies]');
+        const score = zone?.querySelector('[data-firefly-score]');
+        if (score) {
+            score.textContent = String(fireflyScore(zone));
+        }
+    };
+    const spawnFirefly = () => {
+        const zone = live.querySelector('[data-fireflies]');
+        const area = zone?.querySelector('[data-firefly-area]');
+        if (area && document.visibilityState === 'visible') {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'firefly';
+            dot.setAttribute('aria-label', 'Luciole');
+            dot.style.left = `${5 + Math.random() * 90}%`;
+            dot.style.top = `${8 + Math.random() * 84}%`;
+            dot.addEventListener('click', () => {
+                try {
+                    sessionStorage.setItem(fireflyKey(zone), String(fireflyScore(zone) + 1));
+                } catch (error) {
+                    // Sans stockage, le score repart de zéro : ce n'est qu'un passe-temps.
+                }
+                dot.remove();
+                showFireflyScore();
+            });
+            area.append(dot);
+            window.setTimeout(() => dot.remove(), 1200 + Math.random() * 1200);
+        }
+        window.setTimeout(spawnFirefly, 500 + Math.random() * 1800);
+    };
+    spawnFirefly();
+
+    // Tout ce qui doit être réappliqué après chaque mise à jour de l'écran.
+    const afterRender = () => {
+        showFireflyScore();
+        applyReveal();
+        applyHold();
+        applyNotes();
+        restoreDetails();
+        tickTimers();
+        checkAttention();
+        keepAwake();
+    };
+    afterRender();
+
     const poll = async () => {
         if (document.visibilityState !== 'visible') {
             return;
@@ -175,13 +458,21 @@ if (live) {
             if (!response.ok) {
                 return;
             }
-            const { hash, html } = await response.json();
+            const { hash, html, now } = await response.json();
+            syncClock(now);
             if (hash !== live.dataset.hash) {
+                const hadNextGame = Boolean(live.querySelector('[data-next-game]'));
                 const saved = snapshot();
                 live.innerHTML = html;
                 live.dataset.hash = hash;
                 restore(saved);
-                applyReveal();
+                afterRender();
+
+                // La partie vient d'être relancée : tout le monde bascule vers la nouvelle.
+                const next = live.querySelector('[data-next-game]');
+                if (next && !hadNextGame) {
+                    window.location.href = next.dataset.nextGame;
+                }
             }
         } catch (error) {
             // Réseau coupé : on réessaiera au prochain tour.

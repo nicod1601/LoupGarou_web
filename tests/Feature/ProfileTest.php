@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Game;
+use App\Models\GamePlayer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -137,5 +139,30 @@ class ProfileTest extends TestCase
         $send(['password' => 'password', 'password_confirmation' => 'password'])->assertSessionHasErrors('password', null, 'passwordUpdate');
 
         $this->assertTrue(Hash::check('password', $user->fresh()->password));
+    }
+
+    public function test_profile_shows_statistics_of_finished_games_only(): void
+    {
+        $user = User::factory()->create();
+        $master = User::factory()->create();
+        $finished = function (string $role, ?string $winner) use ($user, $master): void {
+            $game = Game::create(['name' => "Partie $role", 'creator_id' => $master->id, 'master_id' => $master->id, 'max_players' => 4]);
+            GamePlayer::create(['game_id' => $game->id, 'user_id' => $user->id, 'number' => 1, 'role' => $role]);
+            $game->forceFill(['status' => $winner ? Game::ENDED : Game::STARTED, 'winner' => $winner, 'started_at' => now()])->save();
+        };
+
+        $finished('loup_garou', 'loups');     // gagnée
+        $finished('villageois', 'village');   // gagnée
+        $finished('voyante', 'loups');        // perdue
+        $finished('chasseur', 'maitre');      // arrêtée par le maître : ne compte pas
+        $finished('sorciere', null);          // en cours : ne compte pas
+
+        $this->actingAs($user)->get(route('profile.edit'))
+            ->assertOk()
+            ->assertSee('Mes statistiques')
+            ->assertSeeInOrder(['3', 'parties jouées', '2', 'victoires · 67 %'])
+            ->assertSee('Partie voyante')
+            ->assertDontSee('Partie chasseur')
+            ->assertDontSee('Partie sorciere');
     }
 }

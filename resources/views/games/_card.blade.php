@@ -17,7 +17,12 @@
     <div class="meter mt-3" role="presentation"><span style="width: {{ min(100, round($game->players_count / max(1, $game->max_players) * 100)) }}%"></span></div>
 
     <div class="mt-4 flex items-center gap-2 text-sm text-mute">
-        <img src="{{ $game->master->avatar_url }}" alt="" class="h-6 w-6 rounded-full object-cover">
-        <span>Maître du jeu : <span class="font-semibold text-moon">{{ $game->master->pseudo }}</span></span>
+        @if ($game->auto_master)
+            <span class="flex h-6 w-6 items-center justify-center" aria-hidden="true">🤖</span>
+            <span>Maître du jeu : <span class="font-semibold text-moon">automatique</span></span>
+        @else
+            <img src="{{ $game->master->avatar_url }}" alt="" class="h-6 w-6 rounded-full object-cover">
+            <span>Maître du jeu : <span class="font-semibold text-moon">{{ $game->master->pseudo }}</span></span>
+        @endif
     </div>
 </a>

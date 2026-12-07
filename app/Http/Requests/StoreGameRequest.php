@@ -16,7 +16,10 @@ class StoreGameRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:3', 'max:40'],
             'max_players' => ['required', 'integer', "min:$min", "max:$max"],
-            'master_id' => ['required', 'integer', 'exists:users,id'],
+            'auto_master' => ['nullable', 'boolean'],
+            'master_id' => ['exclude_if:auto_master,1', 'required', 'integer', 'exists:users,id'],
+            'creator_plays' => ['nullable', 'boolean'],
+            'ghost_mode' => ['nullable', 'boolean'],
             'roles' => ['required', 'array'],
             'roles.*' => ['nullable', 'integer', 'min:0', 'max:'.$max],
         ];
@@ -39,6 +42,17 @@ class StoreGameRequest extends FormRequest
             }
 
             $counts = $roles->map(fn ($n) => (int) $n)->filter(fn ($n) => $n > 0);
+
+            // Ces rôles se jouent à la voix, avec un maître humain : pas en mode automatique.
+            if ($this->boolean('auto_master')) {
+                $manual = $counts->keys()->intersect(config('loupgarou.manual_roles'));
+                if ($manual->isNotEmpty()) {
+                    $labels = $manual->map(fn ($key) => $known[$key]['label'])->implode(', ');
+                    $validator->errors()->add('roles', "Avec le maître du jeu automatique, ces rôles ne sont pas disponibles : $labels.");
+
+                    return;
+                }
+            }
 
             // Limites propres à chaque rôle (ex. une seule voyante, 3 frères).
             foreach ($counts as $key => $n) {

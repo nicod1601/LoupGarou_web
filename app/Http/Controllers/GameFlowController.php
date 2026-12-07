@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Game;
+use App\Services\AutoMaster;
 use App\Services\GameEngine;
 use App\Services\GameView;
 use Closure;
@@ -16,14 +17,18 @@ use Illuminate\Http\Request;
  */
 class GameFlowController extends Controller
 {
-    public function __construct(private GameEngine $engine, private GameView $view) {}
+    public function __construct(private GameEngine $engine, private GameView $view, private AutoMaster $auto) {}
 
     /** Écran de la partie, rafraîchi en JavaScript : ne change que quand son contenu change. */
     public function state(Request $request, Game $game): JsonResponse
     {
+        // Maître automatique : chaque rafraîchissement d'un écran fait avancer la partie si c'est l'heure.
+        $this->auto->tick($game);
+
         $html = view('games.live', $this->view->screen($game, $request->user()))->render();
 
-        return response()->json(['hash' => md5($html), 'html' => $html]);
+        // `now` (hors du HTML, donc hors du hash) recale l'horloge du navigateur pour le minuteur.
+        return response()->json(['hash' => md5($html), 'html' => $html, 'now' => now()->getTimestamp()]);
     }
 
     /** Un joueur fait son choix (cible de la nuit, vote, tir du chasseur…). */
@@ -35,7 +40,12 @@ class GameFlowController extends Controller
                 return 'Tu ne participes pas à cette partie.';
             }
 
-            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison']));
+            // Égalité sans maître humain : les ex æquo se départagent au pierre-feuille-ciseaux.
+            if ($game->auto_master && $game->phase === GameEngine::PHASE_TIE) {
+                return $this->auto->submitDuel($game, $me, $request->string('rps')->toString());
+            }
+
+            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'pass']));
         });
 
         return $this->back($game, $error, 'Choix enregistré.');
@@ -96,15 +106,25 @@ class GameFlowController extends Controller
         return $this->master($request, $game, fn (Game $g) => $this->engine->revive($g, $id), 'Joueur ressuscité.');
     }
 
-    public function end(Request $request, Game $game): RedirectResponse
+    public function timer(Request $request, Game $game): RedirectResponse
     {
-        return $this->master($request, $game, fn (Game $g) => $this->engine->endGame($g), 'Partie terminée.');
+        $seconds = $request->integer('seconds');
+
+        return $this->master($request, $game, fn (Game $g) => $this->engine->setTimer($g, $seconds));
     }
 
-    /** Réservé au maître du jeu de cette partie. */
+    /** Arrêter la partie : le maître, ou le créateur d'une partie sans maître humain. */
+    public function end(Request $request, Game $game): RedirectResponse
+    {
+        abort_unless($game->isHost($request->user()), 403, 'Seul le maître du jeu peut faire ça.');
+
+        return $this->back($game, $this->engine->transact($game, fn (Game $g) => $this->engine->endGame($g)), 'Partie terminée.');
+    }
+
+    /** Réservé au maître du jeu humain de cette partie (en mode automatique, c'est le site qui pilote). */
     private function master(Request $request, Game $game, Closure $action, ?string $success = null): RedirectResponse
     {
-        abort_unless($game->isMaster($request->user()), 403, 'Seul le maître du jeu peut faire ça.');
+        abort_unless(! $game->auto_master && $game->isMaster($request->user()), 403, 'Seul le maître du jeu peut faire ça.');
 
         return $this->back($game, $this->engine->transact($game, $action), $success);
     }

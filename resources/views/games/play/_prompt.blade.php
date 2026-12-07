@@ -1,4 +1,5 @@
 {{-- Ce que le joueur doit faire (ou attendre). $prompt vient de GameView::prompt(). --}}
+@php $sleepAgain = $game->auto_master ? 'Tu peux te rendormir.' : 'Attends que le maître du jeu te rendorme.'; @endphp
 @switch($prompt['type'])
     @case('target')
         @php $multi = $prompt['max'] > 1; @endphp
@@ -17,6 +18,11 @@
 
             @if ($prompt['options']->isEmpty())
                 <p class="mt-4 text-sm text-mute">Personne à choisir.</p>
+                @if (! empty($prompt['optional']) && ! $prompt['submitted'])
+                    <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4">@csrf
+                        <button name="pass" value="1" class="btn w-full py-3">Ne rien faire</button>
+                    </form>
+                @endif
             @else
                 <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4">
                     @csrf
@@ -27,7 +33,8 @@
                                        value="{{ $option->id }}" class="peer sr-only"
                                        @if ($multi) data-max="{{ $prompt['max'] }}" @endif
                                        @checked(in_array($option->id, $prompt['selected']))>
-                                <span class="target-card">
+                                <span class="target-card relative">
+                                    <span class="target-note" data-note-show="{{ $option->id }}" hidden></span>
                                     <span class="seat-number !static !translate-x-0">{{ $option->number }}</span>
                                     <img src="{{ $option->user->avatar_url }}" alt="" class="size-14 rounded-lg border border-line object-cover sm:size-16">
                                     <span class="w-full truncate text-sm font-semibold">{{ $option->user->pseudo }}</span>
@@ -38,11 +45,15 @@
                     <button class="btn btn-primary mt-5 w-full py-3 text-base">
                         {{ $prompt['submitted'] ? 'Modifier mon choix' : $prompt['button'] }}
                     </button>
+                    {{-- Étape facultative (corbeau, loup blanc…) : on peut passer son tour. --}}
+                    @if (! empty($prompt['optional']))
+                        <button name="pass" value="1" formnovalidate class="btn mt-2 w-full py-2.5">Ne rien faire</button>
+                    @endif
                 </form>
             @endif
 
             @if ($prompt['submitted'] ?? false)
-                <p class="mt-3 text-center text-sm text-emerald-300">✅ Choix enregistré. Attends que le maître du jeu te rendorme.</p>
+                <p class="mt-3 text-center text-sm text-emerald-300">✅ Choix enregistré. {{ $sleepAgain }}</p>
             @endif
             @if (! empty($prompt['result']))
                 <p class="mt-3 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2 text-center text-sm font-semibold text-gold">🔮 {{ $prompt['result'] }}</p>
@@ -133,19 +144,40 @@
                 <button class="btn btn-primary w-full py-3 text-base">{{ $prompt['submitted'] ? 'Modifier mon choix' : 'Valider' }}</button>
             </form>
             @if ($prompt['submitted'])
-                <p class="mt-3 text-center text-sm text-emerald-300">✅ Choix enregistré. Attends que le maître du jeu te rendorme.</p>
+                <p class="mt-3 text-center text-sm text-emerald-300">✅ Choix enregistré. {{ $sleepAgain }}</p>
             @endif
         </section>
         @break
 
     @case('info')
         <section class="panel border-gold/60 ring-1 ring-gold/30">
-            <p class="text-xs uppercase tracking-widest text-gold">Le maître du jeu t'a réveillé</p>
+            <p class="text-xs uppercase tracking-widest text-gold">{{ $game->auto_master ? 'Tu es réveillé' : 'Le maître du jeu t\'a réveillé' }}</p>
             <h3 class="mt-1 font-display text-2xl font-bold">{{ $prompt['title'] }}</h3>
             <p class="mt-1 text-sm text-mute">{{ $prompt['help'] }}</p>
             <ul class="mt-3 list-inside list-disc text-sm font-semibold">
                 @foreach ($prompt['lines'] as $line) <li>{{ $line }}</li> @endforeach
             </ul>
+        </section>
+        @break
+
+    @case('duel')
+        <section class="panel panel-active">
+            <p class="text-xs uppercase tracking-widest text-gold">À toi de jouer · manche {{ $prompt['round'] }}</p>
+            <h3 class="mt-1 font-display text-xl font-bold sm:text-2xl">{{ $prompt['title'] }}</h3>
+            <p class="mt-1 text-sm text-mute">{{ $prompt['help'] }}</p>
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-3 gap-3">
+                @csrf
+                @foreach (['pierre' => ['✊', 'Pierre'], 'feuille' => ['✋', 'Feuille'], 'ciseaux' => ['✌️', 'Ciseaux']] as $value => [$icon, $label])
+                    <label class="block cursor-pointer">
+                        <input type="radio" name="rps" value="{{ $value }}" class="peer sr-only" @checked($prompt['selected'] === $value)>
+                        <span class="target-card py-5"><span class="flex size-14 items-center justify-center text-4xl" aria-hidden="true">{{ $icon }}</span><span class="font-semibold">{{ $label }}</span></span>
+                    </label>
+                @endforeach
+                <button class="btn btn-primary col-span-3 py-3 text-base">{{ $prompt['submitted'] ? 'Changer de signe' : 'Jouer' }}</button>
+            </form>
+            @if ($prompt['submitted'])
+                <p class="mt-3 text-center text-sm text-emerald-300">✅ Signe enregistré. Résultat quand tout le monde a joué.</p>
+            @endif
         </section>
         @break
 
@@ -169,7 +201,11 @@
         <section class="panel text-center">
             <p class="text-5xl">💀</p>
             <h3 class="mt-2 font-display text-2xl font-bold">Tu as été éliminé</h3>
-            <p class="mt-1 text-sm text-mute">Tu ne joues plus, mais tu peux suivre la partie. Ne révèle rien aux autres joueurs !</p>
+            @if ($player['ghost'] ?? false)
+                <p class="mt-1 text-sm text-mute">👻 Mode fantôme : tu peux maintenant voir tous les rôles et les secrets de la partie (plus bas). Ne révèle rien aux vivants !</p>
+            @else
+                <p class="mt-1 text-sm text-mute">Tu ne joues plus, mais tu peux suivre la partie. Ne révèle rien aux autres joueurs !</p>
+            @endif
         </section>
         @break
 
