@@ -49,7 +49,9 @@ class GameFlowController extends Controller
             return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'pass']));
         });
 
-        return $this->back($game, $error, 'Choix enregistré.');
+        // Pas de bandeau de succès : la consigne confirme déjà le choix, et un bandeau allumé la nuit
+        // montrerait aux voisins qui vient d'agir.
+        return $this->back($game, $error, null);
     }
 
     public function night(Request $request, Game $game): RedirectResponse

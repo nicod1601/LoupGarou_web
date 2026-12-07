@@ -170,8 +170,9 @@ class GameTest extends TestCase
 
         $html = $this->actingAs($master)->get(route('games.show', $game))->assertOk()->getContent();
 
-        $this->assertStringNotContainsString('alt="Avatar de MaitreZ"', $html);
-        $this->assertSame(2, substr_count($html, 'alt="Avatar de '));
+        // Sans photo, chaque joueur est dessiné en maison (aria-label « Maison de … »).
+        $this->assertStringNotContainsString('Maison de MaitreZ', $html);
+        $this->assertSame(2, substr_count($html, 'aria-label="Maison de '));
         $this->assertSame(2, substr_count($html, 'Place libre'));
     }
 
