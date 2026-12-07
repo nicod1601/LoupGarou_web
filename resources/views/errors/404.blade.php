@@ -1,0 +1,5 @@
+@extends('errors.page')
+@section('code', '404')
+@section('heading', 'Page introuvable')
+@section('text', "Cette page n'existe pas, ou la partie a été supprimée.")
+@section('icon', 'inconnu')

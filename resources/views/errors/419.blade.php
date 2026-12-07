@@ -1,0 +1,5 @@
+@extends('errors.page')
+@section('code', '419')
+@section('heading', 'Session expirée')
+@section('text', "Ta session a expiré. Recharge la page puis recommence : tes choix déjà enregistrés sont conservés.")
+@section('icon', 'voyante')

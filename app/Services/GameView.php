@@ -94,6 +94,7 @@ class GameView
                 'player' => $p,
                 'tags' => $this->tags($game, $p),
             ]),
+            'secrets' => $this->secrets($game),
         ];
 
         switch ($game->phase) {
@@ -223,43 +224,92 @@ class GameView
             'voters' => $voters->map(fn (GamePlayer $p) => [
                 'player' => $p,
                 'target' => $actions->get($p->id)?->target_id,
+                'target_player' => $game->players->firstWhere('id', $actions->get($p->id)?->target_id),
             ]),
             'raven' => $e->get($game, 'raven_target'),
         ];
     }
 
-    /** @return array<int, string> petites étiquettes secrètes sur un joueur (vues par le maître) */
+    /** @return array<int, array{role: string, label: string}> petites étiquettes secrètes sur un joueur (vues par le maître) */
     private function tags(Game $game, GamePlayer $p): array
     {
         $e = $this->engine;
         $tags = [];
 
         if ($e->isWolf($p) && config("loupgarou.roles.{$p->role}.team") !== 'loups') {
-            $tags[] = '🐺 loup';
+            $tags[] = ['role' => 'loup_garou', 'label' => 'loup'];
         }
         if (in_array($p->id, $e->get($game, 'lovers', []), true)) {
-            $tags[] = '💘 amoureux';
+            $tags[] = ['role' => 'cupidon', 'label' => 'amoureux'];
         }
         if ($p->flag('charmed')) {
-            $tags[] = '🎶 envoûté';
+            $tags[] = ['role' => 'joueur_de_flute', 'label' => 'envoûté'];
         }
         if ($p->flag('infected')) {
-            $tags[] = '🧟 infecté';
+            $tags[] = ['role' => 'infect_pere_des_loups', 'label' => 'infecté'];
         }
         if ($p->flag('no_vote')) {
-            $tags[] = '🚫 sans vote';
+            $tags[] = ['role' => 'idiot_du_village', 'label' => 'sans vote'];
         }
         if ($p->id === $e->get($game, 'wild_model')) {
-            $tags[] = '🧒 modèle';
+            $tags[] = ['role' => 'enfant_sauvage', 'label' => 'modèle'];
         }
         if ($p->id === $e->get($game, 'raven_target')) {
-            $tags[] = '🐦‍⬛ désigné';
+            $tags[] = ['role' => 'corbeau', 'label' => 'désigné'];
         }
         if ($p->id === $e->get($game, 'protected') && $game->phase !== GameEngine::PHASE_NIGHT) {
-            $tags[] = '🛡️ protégé';
+            $tags[] = ['role' => 'salvateur', 'label' => 'protégé'];
         }
 
         return $tags;
+    }
+
+    /**
+     * Tout ce que le maître sait en plus des rôles : loups, couple, infecté, envoûtés…
+     * Seuls les groupes qui concernent la partie en cours sont renvoyés.
+     *
+     * @return array{
+     *     groups: array<int, array{role: string, title: string, players: Collection<int, GamePlayer>, note: ?string}>,
+     *     notes: array<int, array{role: string, text: string}>
+     * }
+     */
+    private function secrets(Game $game): array
+    {
+        $e = $this->engine;
+        $players = $game->players;
+        $pick = fn (array $ids) => $players->whereIn('id', array_filter($ids))->values();
+        $flagged = fn (string $flag) => $players->filter(fn (GamePlayer $p) => $p->flag($flag))->values();
+
+        $dog = $players->first(fn (GamePlayer $p) => $p->role === 'chien_loup' && $p->flag('camp'));
+
+        $groups = [
+            ['role' => 'loup_garou', 'title' => 'Loups-garous', 'players' => $players->filter(fn (GamePlayer $p) => $e->isWolf($p))->values(), 'note' => null],
+            ['role' => 'cupidon', 'title' => 'Le couple', 'players' => $pick($e->get($game, 'lovers', [])), 'note' => "Si l'un meurt, l'autre aussi."],
+            ['role' => 'infect_pere_des_loups', 'title' => 'Infecté', 'players' => $flagged('infected'), 'note' => null],
+            ['role' => 'joueur_de_flute', 'title' => 'Envoûtés', 'players' => $flagged('charmed'), 'note' => null],
+            ['role' => 'idiot_du_village', 'title' => 'Sans droit de vote', 'players' => $flagged('no_vote'), 'note' => null],
+            ['role' => 'enfant_sauvage', 'title' => "Modèle de l'enfant sauvage", 'players' => $pick([$e->get($game, 'wild_model')]), 'note' => null],
+            ['role' => 'corbeau', 'title' => 'Désigné par le corbeau', 'players' => $pick([$e->get($game, 'raven_target')]), 'note' => '+2 voix au prochain vote.'],
+            ['role' => 'salvateur', 'title' => 'Protégé du salvateur', 'players' => $game->phase === GameEngine::PHASE_NIGHT ? collect() : $pick([$e->get($game, 'protected')]), 'note' => null],
+            ['role' => 'chien_loup', 'title' => 'Chien-loup', 'players' => $dog ? collect([$dog]) : collect(), 'note' => $dog ? 'A choisi le camp : '.($dog->flag('camp') === 'loups' ? 'les loups-garous.' : 'le village.') : null],
+        ];
+
+        $notes = [];
+        $witch = $e->get($game, 'witch');
+        if ($witch && $players->contains('role', 'sorciere')) {
+            $notes[] = ['role' => 'sorciere', 'text' => 'Potion de vie : '.($witch['life'] ? 'disponible' : 'utilisée').' · potion de mort : '.($witch['death'] ? 'disponible' : 'utilisée').'.'];
+        }
+        if ($players->contains('role', 'infect_pere_des_loups')) {
+            $notes[] = ['role' => 'infect_pere_des_loups', 'text' => "Pouvoir d'infection : ".($e->get($game, 'infect_used') ? 'déjà utilisé.' : 'encore disponible.')];
+        }
+        if ($e->get($game, 'powers_lost')) {
+            $notes[] = ['role' => 'ancien', 'text' => "L'ancien est mort par le vote : les villageois ont perdu leurs pouvoirs."];
+        }
+
+        return [
+            'groups' => array_values(array_filter($groups, fn (array $g) => $g['players']->isNotEmpty())),
+            'notes' => $notes,
+        ];
     }
 
     // ------------------------------------------------------------------

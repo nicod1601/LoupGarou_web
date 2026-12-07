@@ -250,6 +250,12 @@
         background: color-mix(in srgb, var(--aura) 14%, transparent);
     }
 
+    /* ----- Maître du jeu : infos secrètes affichables à la demande ----- */
+    [data-reveal][data-revealed='false'] [data-secret],
+    [data-reveal][data-revealed='true'] [data-mask] {
+        display: none;
+    }
+
     /* ----- Jauge de places (liste des parties) ----- */
     .meter {
         @apply h-1.5 w-full overflow-hidden rounded-full bg-night;

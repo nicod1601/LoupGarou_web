@@ -326,6 +326,159 @@ class GameFlowTest extends TestCase
         $this->assertSame('joueur_de_flute', $this->fresh()->winner);
     }
 
+    /** Ajoute des informations secrètes à l'état de la partie (couple, etc.). */
+    private function setState(array $values): void
+    {
+        $game = $this->fresh();
+        $game->state = array_merge($game->state ?? [], $values);
+        $game->save();
+    }
+
+    private function masterHtml(): string
+    {
+        return $this->actingAs($this->master)->getJson(route('games.state', $this->game))->json('html');
+    }
+
+    public function test_master_sees_the_couple_the_infected_and_the_charmed_in_the_secret_panel(): void
+    {
+        $this->startGame(['loup_garou', 'infect_pere_des_loups', 'voyante', 'joueur_de_flute', 'villageois', 'villageois']);
+
+        $this->setState(['lovers' => [$this->p[3]->id, $this->p[5]->id]]);
+        $this->p[6]->setFlag('infected', true);
+        $this->p[6]->save();
+        $this->p[4]->setFlag('charmed', true);
+        $this->p[4]->save();
+
+        $html = $this->masterHtml();
+
+        $this->assertStringContainsString('Infos secrètes', $html);
+        foreach (['Le couple', 'Infecté', 'Envoûtés', 'Loups-garous'] as $title) {
+            $this->assertStringContainsString($title, $html);
+        }
+        // Chaque joueur concerné est nommé dans la synthèse.
+        $this->assertStringContainsString($this->p[3]->user->pseudo, $html);
+        $this->assertStringContainsString($this->p[6]->user->pseudo, $html);
+
+        // Les rôles du roster sont dans la page mais masqués par défaut, avec un bouton pour chacun.
+        $this->assertStringContainsString('data-reveal-toggle="p'.$this->p[1]->id.'"', $html);
+        $this->assertStringContainsString('data-reveal-all', $html);
+        $this->assertStringContainsString('data-revealed="false"', $html);
+    }
+
+    public function test_secret_panel_only_lists_what_exists_in_the_game(): void
+    {
+        $this->startGame(['loup_garou', 'villageois', 'villageois']);
+
+        $html = $this->masterHtml();
+
+        $this->assertStringNotContainsString('Le couple', $html);
+        $this->assertStringNotContainsString('Envoûtés', $html);
+        $this->assertStringNotContainsString('Pouvoir d&#039;infection', $html);
+    }
+
+    public function test_players_never_receive_the_master_secret_panel(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'cupidon', 'villageois']);
+        $this->setState(['lovers' => [$this->p[3]->id, $this->p[4]->id]]);
+
+        $html = $this->actingAs($this->p[2]->user)->getJson(route('games.state', $this->game))->json('html');
+
+        $this->assertStringNotContainsString('Infos secrètes', $html);
+        $this->assertStringNotContainsString('data-reveal', $html);
+        $this->assertStringNotContainsString('Le couple', $html);
+    }
+
+    public function test_master_sees_who_voted_for_whom_but_players_do_not(): void
+    {
+        $this->startGame(['loup_garou', 'villageois', 'villageois', 'villageois']);
+        $this->asMaster('games.master.night');
+        $this->asMaster('games.master.next');
+        $this->asMaster('games.master.vote');
+
+        $this->play(2, ['target' => $this->p[3]->id]);
+
+        $html = $this->masterHtml();
+        $this->assertStringContainsString('n°2 '.$this->p[2]->user->pseudo, $html);
+        $this->assertStringContainsString('→ n°3 '.$this->p[3]->user->pseudo, $html);
+        $this->assertStringContainsString("n'a pas voté", $html);
+
+        $playerHtml = $this->actingAs($this->p[4]->user)->getJson(route('games.state', $this->game))->json('html');
+        $this->assertStringNotContainsString('→ n°3', $playerHtml);
+    }
+
+    private function openVote(array $roles): void
+    {
+        $this->startGame($roles);
+        $this->asMaster('games.master.night');
+        $this->asMaster('games.master.next');
+        $this->asMaster('games.master.vote');
+        $this->assertSame('vote', $this->fresh()->phase);
+    }
+
+    public function test_players_vote_for_other_living_players_only(): void
+    {
+        $this->openVote(['loup_garou', 'loup_garou', 'villageois', 'villageois', 'villageois']);
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[5]->id]);
+
+        $this->play(3, ['target' => $this->p[3]->id])->assertSessionHas('error');   // pas pour soi-même
+        $this->play(3, ['target' => $this->p[5]->id])->assertSessionHas('error');   // pas pour un mort
+        $this->play(3, ['target' => 999999])->assertSessionHas('error');            // ni pour un inconnu
+        $this->play(3, [])->assertSessionHas('error');                              // ni pour personne
+        $this->assertDatabaseCount('game_actions', 0);
+
+        $this->play(3, ['target' => $this->p[1]->id])->assertSessionMissing('error');
+        $this->assertDatabaseCount('game_actions', 1);
+    }
+
+    public function test_a_voter_can_change_their_vote_until_the_master_closes_it(): void
+    {
+        $this->openVote(['loup_garou', 'loup_garou', 'villageois', 'villageois', 'villageois']);
+
+        $this->play(3, ['target' => $this->p[1]->id]);
+        $this->play(3, ['target' => $this->p[2]->id]);
+        $this->assertDatabaseCount('game_actions', 1);
+
+        $this->asMaster('games.master.close');
+        $this->assertFalse($this->alive(2));
+        $this->assertTrue($this->alive(1));
+
+        // Une fois le vote clos, plus personne ne peut voter.
+        $this->play(4, ['target' => $this->p[1]->id])->assertSessionHas('error');
+    }
+
+    public function test_dead_players_and_players_who_lost_their_vote_cannot_vote(): void
+    {
+        $this->openVote(['loup_garou', 'loup_garou', 'idiot_du_village', 'villageois', 'villageois']);
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[4]->id]);
+        $this->p[3]->setFlag('no_vote', true);
+        $this->p[3]->save();
+
+        $this->play(4, ['target' => $this->p[1]->id])->assertSessionHas('error');   // mort
+        $this->play(3, ['target' => $this->p[1]->id])->assertSessionHas('error');   // idiot démasqué
+        $this->assertDatabaseCount('game_actions', 0);
+    }
+
+    public function test_someone_outside_the_game_cannot_vote(): void
+    {
+        $this->openVote(['loup_garou', 'villageois', 'villageois']);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('games.play', $this->game), ['target' => $this->p[1]->id])
+            ->assertSessionHas('error');
+        $this->assertDatabaseCount('game_actions', 0);
+    }
+
+    public function test_votes_are_not_counted_outside_the_vote_phase(): void
+    {
+        $this->startGame(['loup_garou', 'villageois', 'villageois']);
+        $this->asMaster('games.master.night');
+        $this->asMaster('games.master.next');   // jour : le vote n'est pas encore ouvert
+
+        $this->assertSame('day', $this->fresh()->phase);
+        $this->play(2, ['target' => $this->p[1]->id])->assertSessionHas('error');
+        $this->assertDatabaseCount('game_actions', 0);
+    }
+
     public function test_game_state_is_not_exposed_to_outsiders(): void
     {
         $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
