@@ -2,11 +2,14 @@
 @section('title', 'Inscription')
 
 @section('content')
-<div class="mx-auto max-w-md">
-    <div class="mb-6 flex flex-col items-center text-center">
-        <x-role-icon role="loup_garou" class="size-20" />
-        <h1 class="page-title mt-3">Créer un compte</h1>
-        <p class="mt-1 text-sm text-mute">Choisis ton nom et ton visage pour le village.</p>
+<div class="mx-auto grid max-w-5xl items-center gap-12 lg:grid-cols-[minmax(0,1fr)_26rem] lg:py-10">
+    @include('auth._welcome')
+
+    <div>
+    <div class="mb-6 text-center lg:text-left">
+        <img src="{{ asset('images/logo.svg') }}" alt="" class="mx-auto size-16 lg:hidden">
+        <h1 class="page-title mt-3 lg:mt-0">Créer un compte</h1>
+        <p class="mt-1 text-sm text-label">Choisis ton nom et ton visage pour le village.</p>
     </div>
 
     <form method="POST" action="{{ route('register') }}" enctype="multipart/form-data" class="panel space-y-5">
@@ -14,11 +17,11 @@
 
         <div class="flex items-center gap-4">
             <img data-avatar-preview src="{{ asset('images/default-avatar.svg') }}" alt="Aperçu de ton avatar"
-                 class="size-20 shrink-0 rounded-xl border border-line object-cover sm:size-24">
+                 class="size-20 shrink-0 rounded-full border-2 border-lamp/70 object-cover">
             <div class="min-w-0 flex-1">
                 <label for="avatar" class="label">Image de profil</label>
                 <input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required data-avatar-input
-                       class="block w-full text-sm text-mute file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-panel-2 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-moon hover:file:bg-line">
+                       class="block w-full text-sm text-label file:mr-3 file:cursor-pointer file:rounded-[5px] file:border file:border-contour file:bg-sheet-2 file:px-3 file:py-2 file:font-display file:text-sm file:font-semibold file:uppercase file:tracking-[0.04em] file:text-paper hover:file:bg-sheet-3">
                 <p class="hint">JPG, PNG ou WebP · 2 Mo maximum</p>
             </div>
         </div>
@@ -42,11 +45,12 @@
             <input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password" class="input">
         </div>
 
-        <button type="submit" class="btn btn-primary w-full">Créer mon compte</button>
+        <button type="submit" class="btn btn-primary btn-block">Créer mon compte<x-icon name="arrow-right" /></button>
 
-        <p class="text-center text-sm text-mute">
-            Déjà inscrit ? <a href="{{ route('login') }}" class="font-semibold text-gold hover:underline">Se connecter</a>
+        <p class="text-center text-sm text-label">
+            Déjà inscrit ? <a href="{{ route('login') }}" class="font-semibold text-lamp hover:underline">Se connecter</a>
         </p>
     </form>
+    </div>
 </div>
 @endsection

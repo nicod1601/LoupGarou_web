@@ -168,7 +168,7 @@ class AutoMaster
                 $duration = $auto['duel'];
                 $state['duel'] = ['players' => $this->engine->get($game, 'vote_tie', []), 'round' => 1, 'choices' => []];
                 $names = collect($state['duel']['players'])->map(fn (int $id) => $this->engine->label($game, $id))->implode(', ');
-                $this->engine->log($game, "⚔️ Égalité : $names se départagent au pierre-feuille-ciseaux. Le perdant est éliminé.");
+                $this->engine->log($game, "Égalité : $names se départagent au pierre-feuille-ciseaux. Le perdant est éliminé.");
                 break;
 
             case GameEngine::PHASE_HUNTER:
@@ -255,9 +255,8 @@ class AutoMaster
             }
         }
 
-        $icons = ['pierre' => '✊', 'feuille' => '✋', 'ciseaux' => '✌️'];
         $summary = collect($duel['players'])
-            ->map(fn (int $id) => $this->engine->label($game, $id).' '.$icons[$duel['choices'][$id]])
+            ->map(fn (int $id) => $this->engine->label($game, $id).' : '.$duel['choices'][$id])
             ->implode(', ');
         $this->engine->log($game, "Manche {$duel['round']} : $summary.");
 

@@ -6,6 +6,7 @@ use App\Models\Game;
 use App\Services\AutoMaster;
 use App\Services\GameEngine;
 use App\Services\GameView;
+use App\Services\TableNotices;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -111,6 +112,14 @@ class GameFlowController extends Controller
         $seconds = $request->integer('seconds');
 
         return $this->master($request, $game, fn (Game $g) => $this->engine->setTimer($g, $seconds));
+    }
+
+    /** Mode Table : le maître a touché un joueur pour lui donner une info (son téléphone peut l'afficher). */
+    public function touched(Request $request, Game $game, TableNotices $notices): RedirectResponse
+    {
+        $key = $request->string('key')->toString();
+
+        return $this->master($request, $game, fn (Game $g) => $notices->markTouched($g, $key));
     }
 
     /** Arrêter la partie : le maître, ou le créateur d'une partie sans maître humain. */

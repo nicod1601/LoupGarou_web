@@ -62,6 +62,7 @@ class GameController extends Controller
                 'max_players' => $request->integer('max_players'),
                 'ghost_mode' => $request->boolean('ghost_mode'),
                 'auto_master' => $auto,
+                'table_mode' => $request->boolean('table_mode'),
             ]);
 
             // Sans maître humain, le créateur peut prendre la première place.
@@ -203,6 +204,7 @@ class GameController extends Controller
                 'max_players' => $game->max_players,
                 'ghost_mode' => $game->ghost_mode,
                 'auto_master' => $game->auto_master,
+                'table_mode' => $game->table_mode,
             ]);
             $next->roles()->createMany(
                 $game->roles->map(fn (GameRole $role) => ['role' => $role->role, 'count' => $role->count])->all()

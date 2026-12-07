@@ -20,6 +20,7 @@ class StoreGameRequest extends FormRequest
             'master_id' => ['exclude_if:auto_master,1', 'required', 'integer', 'exists:users,id'],
             'creator_plays' => ['nullable', 'boolean'],
             'ghost_mode' => ['nullable', 'boolean'],
+            'table_mode' => ['nullable', 'boolean'],
             'roles' => ['required', 'array'],
             'roles.*' => ['nullable', 'integer', 'min:0', 'max:'.$max],
         ];
@@ -42,6 +43,13 @@ class StoreGameRequest extends FormRequest
             }
 
             $counts = $roles->map(fn ($n) => (int) $n)->filter(fn ($n) => $n > 0);
+
+            // En mode Table, le maître du jeu est dans la pièce et parle à voix haute.
+            if ($this->boolean('table_mode') && $this->boolean('auto_master')) {
+                $validator->errors()->add('table_mode', 'Le mode Table se joue avec un maître du jeu humain, pas avec le maître automatique.');
+
+                return;
+            }
 
             // Ces rôles se jouent à la voix, avec un maître humain : pas en mode automatique.
             if ($this->boolean('auto_master')) {

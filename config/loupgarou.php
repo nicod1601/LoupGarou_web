@@ -297,6 +297,12 @@ return [
      * Rôles sans action dans le site : le maître du jeu les gère à la voix
      * (et peut éliminer / ressusciter un joueur à la main si besoin).
      */
+    /*
+     * Mode Table : étapes de la nuit qui se font au toucher. Le maître du jeu touche les joueurs concernés
+     * (rien ne s'affiche ni ne vibre sur leur téléphone).
+     */
+    'touch_steps' => ['amoureux'],
+
     'manual_roles' => [
         'petite_fille', 'servante_devouee', 'juge_begue', 'chevalier_epee_rouillee', 'comedien',
     ],

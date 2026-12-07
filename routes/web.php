@@ -49,6 +49,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/eliminer', [GameFlowController::class, 'eliminate'])->name('eliminate');
         Route::post('/ressusciter', [GameFlowController::class, 'revive'])->name('revive');
         Route::post('/minuteur', [GameFlowController::class, 'timer'])->name('timer');
+        Route::post('/touche', [GameFlowController::class, 'touched'])->name('touched');
         Route::post('/terminer', [GameFlowController::class, 'end'])->name('end');
     });
 

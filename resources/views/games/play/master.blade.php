@@ -1,241 +1,197 @@
-{{-- Pupitre du maître du jeu : il réveille les rôles et fait avancer la partie. --}}
+{{-- Légende du maître du jeu : son pupitre (il réveille les rôles et fait avancer la partie) et ses infos secrètes. --}}
 @php
     $m = $master;
     $step = $m['step'];
 @endphp
 
-<div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
-    <div class="space-y-6">
-
-        {{-- ===== Ce qu'il faut faire maintenant ===== --}}
-        @if ($game->isOngoing())
-            <section class="panel panel-active">
-                <p class="text-xs uppercase tracking-widest text-gold">Pupitre du maître du jeu</p>
-
-                @if ($step)
-                    {{-- Nuit : un rôle est réveillé --}}
-                    <p class="mt-1 text-xs text-mute">Étape {{ $step['number'] }} / {{ $step['total'] }}</p>
-                    <h2 class="font-display text-2xl font-bold">{{ $step['def']['name'] }}</h2>
-                    <p class="mt-3 rounded-lg border border-line bg-night/60 px-4 py-3 text-base italic leading-snug sm:text-lg">
-                        « {{ $step['def']['wake'] }} »
-                    </p>
-
-                    <ul class="mt-4 space-y-2">
-                        @foreach ($step['actors'] as $row)
-                            @php $p = $row['player']; @endphp
-                            <li class="flex items-center gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2">
-                                <x-role-icon :role="$p->role" class="size-10" />
-                                <div class="min-w-0 flex-1">
-                                    <p class="truncate text-sm font-semibold">n°{{ $p->number }} {{ $p->user->pseudo }}
-                                        <span class="font-normal text-mute">· {{ $p->role_label }}</span></p>
-                                    @if ($row['summary'])
-                                        <p class="text-xs text-gold">{{ $row['summary'] }}</p>
-                                    @endif
-                                </div>
-                                @switch($row['state'])
-                                    @case('waiting') <span class="badge border-blood/50 text-red-300">⏳ réfléchit</span> @break
-                                    @case('done') <span class="badge border-emerald-500/40 text-emerald-300">✅ a joué</span> @break
-                                    @case('dead') <span class="badge">💀 mort : fais semblant</span> @break
-                                    @default <span class="badge">aucune action</span>
-                                @endswitch
-                            </li>
-                        @endforeach
-                    </ul>
-
-                    @if ($step['key'] === 'loups')
-                        <div class="mt-4 rounded-lg border border-line bg-panel-2 p-3 text-sm">
-                            <p class="font-semibold">Votes des loups</p>
-                            @forelse ($step['extra']['tally'] as $row)
-                                <p class="text-mute">n°{{ $row['player']->number }} {{ $row['player']->user->pseudo }} — {{ $row['votes'] }} voix</p>
-                            @empty
-                                <p class="text-mute">Aucun vote pour l'instant.</p>
-                            @endforelse
-
-                            <form method="POST" action="{{ route('games.master.victim', $game) }}" class="mt-3 flex flex-wrap items-center gap-2">
-                                @csrf
-                                <select name="player_id" class="input !w-auto flex-1">
-                                    <option value="">Laisser les loups décider (tirage au sort si égalité)</option>
-                                    @foreach ($step['extra']['candidates'] as $c)
-                                        <option value="{{ $c->id }}" @selected($step['extra']['forced'] === $c->id)>Imposer n°{{ $c->number }} {{ $c->user->pseudo }}</option>
-                                    @endforeach
-                                </select>
-                                <button class="btn">Appliquer</button>
-                            </form>
-                        </div>
-                    @endif
-
-                    @if ($step['key'] === 'sorciere')
-                        <p class="mt-3 text-sm text-mute">
-                            Victime(s) montrée(s) à la sorcière :
-                            {{ $step['extra']['victims']->map(fn ($v) => 'n°'.$v->number.' '.$v->user->pseudo)->implode(', ') ?: 'personne' }}
-                            · potion de vie {{ $step['extra']['potions']['life'] ? 'dispo' : 'utilisée' }}
-                            · potion de mort {{ $step['extra']['potions']['death'] ? 'dispo' : 'utilisée' }}.
-                        </p>
-                    @endif
-                    @if (! empty($step['extra']['note']))
-                        <p class="mt-3 text-sm text-mute">{{ $step['extra']['note'] }}</p>
-                    @endif
-
-                    <form method="POST" action="{{ route('games.master.next', $game) }}" class="mt-5"
-                          @if ($step['pending'] > 0) onsubmit="return confirm('{{ $step['pending'] }} joueur(s) n\'ont pas encore joué. Passer quand même ?')" @endif>
-                        @csrf
-                        <input type="hidden" name="expected" value="{{ $step['number'] - 1 }}">
-                        <p class="mb-2 text-sm italic text-mute">« {{ $step['def']['sleep'] }} »</p>
-                        <button @class(['btn w-full py-3 text-base', 'btn-primary' => $step['pending'] === 0])>
-                            @if ($step['pending'] > 0)
-                                Passer quand même ({{ $step['pending'] }} en attente)
-                            @elseif ($step['upcoming'])
-                                Étape suivante : {{ $step['upcoming'] }} →
-                            @else
-                                ☀️ Le village se réveille
-                            @endif
-                        </button>
-                    </form>
-
-                @elseif ($m['phase'] === 'vote')
-                    <h2 class="mt-1 font-display text-2xl font-bold">🗳️ Vote du village</h2>
-                    <p class="mt-1 text-sm text-mute">{{ $m['say'] }}</p>
-                    @include('games.play._timer_controls')
-
-                    <ul class="mt-4 space-y-1 text-sm">
-                        @forelse ($m['vote']['tally'] as $row)
-                            <li class="flex items-center justify-between rounded-lg border border-line bg-panel-2 px-3 py-2">
-                                <span>n°{{ $row['player']->number }} {{ $row['player']->user->pseudo }}
-                                    @if ($m['vote']['raven'] === $row['player']->id)<span class="text-xs text-mute">(+2 du corbeau)</span>@endif</span>
-                                <span class="badge">{{ $row['votes'] }} voix</span>
-                            </li>
-                        @empty
-                            <li class="text-mute">Aucun vote pour l'instant.</li>
-                        @endforelse
-                    </ul>
-                    @php $voted = $m['vote']['voters']->filter(fn ($v) => $v['target'])->count(); @endphp
-                    <p class="mt-3 text-xs text-mute">{{ $voted }} / {{ $m['vote']['voters']->count() }} joueur(s) ont voté.</p>
-                    <ul class="mt-2 divide-y divide-line/60 rounded-lg border border-line bg-night/40 text-sm">
-                        @foreach ($m['vote']['voters'] as $v)
-                            <li class="flex items-center justify-between gap-3 px-3 py-1.5">
-                                <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->user->pseudo }}</span>
-                                @if ($v['target_player'])
-                                    <span class="shrink-0 text-gold">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->user->pseudo }}</span>
-                                @else
-                                    <span class="shrink-0 text-mute">n'a pas voté</span>
-                                @endif
-                            </li>
-                        @endforeach
-                    </ul>
-
-                    <form method="POST" action="{{ route('games.master.close', $game) }}" class="mt-4">@csrf
-                        <button class="btn btn-primary w-full py-3 text-base">Clore le vote</button>
-                    </form>
-
-                @elseif ($m['phase'] === 'tie')
-                    <h2 class="mt-1 font-display text-2xl font-bold">⚖️ Égalité</h2>
-                    <p class="mt-1 text-sm text-mute">{{ $m['say'] }}</p>
-                    <div class="mt-4 grid gap-2 sm:grid-cols-2">
-                        @foreach ($m['tie'] as $p)
-                            <form method="POST" action="{{ route('games.master.tie', $game) }}">@csrf
-                                <input type="hidden" name="player_id" value="{{ $p->id }}">
-                                <button class="btn btn-danger w-full">Éliminer n°{{ $p->number }} {{ $p->user->pseudo }}</button>
-                            </form>
-                        @endforeach
+@if ($m['touch']->isNotEmpty())
+    {{-- Mode Table : infos à donner en touchant les joueurs. Leur téléphone ne les affiche qu'après « C'est fait ». --}}
+    <section class="panel border-lamp/70" aria-label="À toucher en silence">
+        <h2 class="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-[0.03em] text-lamp"><x-icon name="hand" class="size-5" />À toucher en silence</h2>
+        <p class="hint !mt-1">Pendant que le village dort, fais le tour de la table et touche l'épaule de chacun. Valide ensuite : l'info apparaît en petit sous son rôle.</p>
+        <ul class="mt-3 space-y-2">
+            @foreach ($m['touch'] as $notice)
+                <li class="flex items-center gap-3 rounded-[5px] border border-contour bg-sheet-2 px-3 py-2">
+                    <span class="seat-number">{{ $notice['player']->number }}</span>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-semibold">{{ $notice['player']->user->pseudo }}</p>
+                        <p class="text-xs text-lamp">{{ $notice['master'] }}</p>
                     </div>
-                    <form method="POST" action="{{ route('games.master.tie', $game) }}" class="mt-3">@csrf
-                        <button class="btn w-full">Personne n'est éliminé</button>
+                    <form method="POST" action="{{ route('games.master.touched', $game) }}">@csrf
+                        <input type="hidden" name="key" value="{{ $notice['key'] }}">
+                        <button class="btn btn-primary btn-sm"><x-icon name="check" />C'est fait</button>
                     </form>
+                </li>
+            @endforeach
+        </ul>
+    </section>
+@endif
 
-                @elseif ($m['phase'] === 'hunter')
-                    <h2 class="mt-1 font-display text-2xl font-bold">🏹 Le chasseur tire</h2>
-                    <p class="mt-1 text-sm text-mute">
-                        {{ $m['say'] }}
-                        @if ($m['hunter']) (n°{{ $m['hunter']->number }} {{ $m['hunter']->user->pseudo }}) @endif
-                    </p>
-                    <form method="POST" action="{{ route('games.master.hunter', $game) }}" class="mt-4">@csrf
-                        <button class="btn w-full">Le chasseur ne tire pas</button>
-                    </form>
+@if ($game->isOngoing())
+    <section class="panel panel-active">
+        @if ($step)
+            {{-- Nuit : un rôle est réveillé --}}
+            <p class="font-display text-sm font-semibold uppercase tracking-[0.05em] text-label">Étape {{ $step['number'] }} / {{ $step['total'] }}</p>
+            <h2 class="prompt-title">{{ $step['def']['name'] }}</h2>
+            <p class="mt-3 rounded-[5px] bg-ink/70 px-3 py-2.5 text-base italic leading-snug">« {{ $step['def']['wake'] }} »</p>
 
-                @elseif ($m['next'])
-                    <h2 class="mt-1 font-display text-2xl font-bold">
-                        {{ $m['phase'] === 'day' ? '☀️ Jour '.$game->day_number : '🏡 Le village est éveillé' }}
-                    </h2>
-                    <p class="mt-3 rounded-lg border border-line bg-night/60 px-4 py-3 italic">« {{ $m['say'] }} »</p>
-                    @if ($m['phase'] === 'day')
-                        @include('games.play._timer_controls')
-                    @endif
-                    <form method="POST" action="{{ route($m['next']['route'], $game) }}" class="mt-4">@csrf
-                        <button class="btn btn-primary w-full py-3 text-base">{{ $m['next']['label'] }}</button>
-                    </form>
-                @endif
-            </section>
-        @endif
-
-        {{-- ===== Les joueurs et leurs rôles (secret) ===== --}}
-        <section class="panel">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <h2 class="section-title">Les joueurs <span class="text-xs font-normal text-mute">— visible par toi seul</span></h2>
-                <button type="button" class="btn btn-sm" data-reveal-all data-show="Tout afficher" data-hide="Tout masquer" aria-pressed="false">Tout afficher</button>
-            </div>
-            <p class="mt-1 text-xs text-mute">Les rôles sont masqués par défaut : affiche ceux que tu veux consulter, un par un ou tous à la fois.</p>
-            <ul class="mt-3 divide-y divide-line">
-                @foreach ($m['roster'] as $row)
+            <ul class="mt-4 space-y-2">
+                @foreach ($step['actors'] as $row)
                     @php $p = $row['player']; @endphp
-                    <li data-reveal="p{{ $p->id }}" data-revealed="false" @class(['flex flex-wrap items-center gap-3 py-2', 'opacity-50' => ! $p->is_alive])>
-                        <span class="seat-number !static !translate-x-0">{{ $p->number }}</span>
-                        <img src="{{ $p->user->avatar_url }}" alt="" class="size-9 rounded-full border border-line object-cover">
-                        <span data-secret><x-role-icon :role="$p->role" class="size-9" /></span>
-                        <span data-mask><x-role-icon role="inconnu" class="size-9 opacity-50 grayscale" /></span>
+                    <li class="flex items-center gap-3 rounded-[5px] border border-contour bg-sheet-2 px-3 py-2">
+                        <x-role-icon :role="$p->role" class="size-9" />
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-semibold">{{ $p->user->pseudo }} @unless ($p->is_alive) 💀 @endunless</p>
-                            <p data-secret class="text-xs text-gold">{{ $p->role_label }}
-                                @foreach ($row['tags'] as $tag)
-                                    <span class="ml-1 inline-flex items-center gap-1 align-middle text-mute"><x-role-icon :role="$tag['role']" class="size-4" />{{ $tag['label'] }}</span>
-                                @endforeach
-                            </p>
-                            <p data-mask class="text-xs text-mute">Rôle masqué</p>
-                        </div>
-                        <div class="flex w-full items-center justify-end gap-2 sm:w-auto">
-                        <button type="button" class="btn btn-sm" data-reveal-toggle="p{{ $p->id }}" data-show="Voir" data-hide="Masquer" aria-pressed="false">Voir</button>
-                        @if ($game->isOngoing())
-                            @if ($p->is_alive)
-                                <form method="POST" action="{{ route('games.master.eliminate', $game) }}"
-                                      onsubmit="return confirm('Éliminer {{ $p->user->pseudo }} ?')">@csrf
-                                    <input type="hidden" name="player_id" value="{{ $p->id }}">
-                                    <button class="btn btn-danger btn-sm">Éliminer</button>
-                                </form>
-                            @else
-                                <form method="POST" action="{{ route('games.master.revive', $game) }}">@csrf
-                                    <input type="hidden" name="player_id" value="{{ $p->id }}">
-                                    <button class="btn btn-sm">Ressusciter</button>
-                                </form>
+                            <p class="truncate text-sm font-semibold">n°{{ $p->number }} {{ $p->user->pseudo }}</p>
+                            @if ($row['summary'])
+                                <p class="text-xs text-lamp">{{ $row['summary'] }}</p>
                             @endif
-                        @endif
                         </div>
+                        @switch($row['state'])
+                            @case('waiting') <span class="badge badge-mark"><x-icon name="hourglass" />réfléchit</span> @break
+                            @case('done') <span class="badge badge-ok"><x-icon name="check" />a joué</span> @break
+                            @case('touch') <span class="badge badge-lamp" title="Il dort tant que tu ne l'as pas touché"><x-icon name="hand" />à toucher</span> @break
+                            @case('dead') <span class="badge" title="Fais semblant de le réveiller"><x-icon name="grave" />mort</span> @break
+                            @default <span class="badge">rien à faire</span>
+                        @endswitch
                     </li>
                 @endforeach
             </ul>
-            <p class="mt-3 text-xs text-mute">
-                Rôles gérés à la voix (pas d'écran dédié) : petite fille, servante dévouée, juge bègue, chevalier à l'épée rouillée, comédien.
-                Utilise « Éliminer / Ressusciter » pour appliquer leurs effets.
-            </p>
-        </section>
-    </div>
 
-    <div class="space-y-6">
-        {{-- ===== Tout ce que le maître sait : couple, infecté, envoûtés… (masqué par défaut) ===== --}}
-        <section class="panel" data-reveal="summary" data-revealed="false">
-            <div class="flex items-center justify-between gap-3">
-                <h2 class="section-title">Infos secrètes</h2>
-                <button type="button" class="btn btn-sm" data-reveal-toggle="summary" data-show="Afficher" data-hide="Masquer" aria-pressed="false">Afficher</button>
+            @if ($step['key'] === 'loups')
+                <form method="POST" action="{{ route('games.master.victim', $game) }}" class="mt-4 space-y-2">
+                    @csrf
+                    <label for="forced-victim" class="label">Victime des loups</label>
+                    <select id="forced-victim" name="player_id" class="input">
+                        <option value="">Laisser les loups décider (tirage au sort si égalité)</option>
+                        @foreach ($step['extra']['candidates'] as $c)
+                            <option value="{{ $c->id }}" @selected($step['extra']['forced'] === $c->id)>Imposer n°{{ $c->number }} {{ $c->user->pseudo }}</option>
+                        @endforeach
+                    </select>
+                    <button class="btn w-full">Appliquer</button>
+                    <p class="hint">Les votes des loups apparaissent en rouge sur les maisons.</p>
+                </form>
+            @endif
+
+            @if ($step['key'] === 'sorciere')
+                <p class="mt-3 text-sm text-label">
+                    Victime(s) montrée(s) à la sorcière :
+                    {{ $step['extra']['victims']->map(fn ($v) => 'n°'.$v->number.' '.$v->user->pseudo)->implode(', ') ?: 'personne' }}
+                    · potion de vie {{ $step['extra']['potions']['life'] ? 'dispo' : 'utilisée' }}
+                    · potion de mort {{ $step['extra']['potions']['death'] ? 'dispo' : 'utilisée' }}.
+                </p>
+            @endif
+            @if (! empty($step['extra']['note']))
+                <p class="mt-3 text-sm text-label">{{ $step['extra']['note'] }}</p>
+            @endif
+
+            <form method="POST" action="{{ route('games.master.next', $game) }}" class="mt-5"
+                  @if ($step['pending'] > 0) onsubmit="return confirm('{{ $step['pending'] }} joueur(s) n\'ont pas encore joué. Passer quand même ?')" @endif>
+                @csrf
+                <input type="hidden" name="expected" value="{{ $step['number'] - 1 }}">
+                <p class="mb-2 text-sm italic text-label">« {{ $step['def']['sleep'] }} »</p>
+                <button @class(['btn btn-block', 'btn-primary' => $step['pending'] === 0])>
+                    @if ($step['pending'] > 0)
+                        Passer quand même ({{ $step['pending'] }} en attente)
+                    @elseif ($step['upcoming'])
+                        Étape suivante : {{ $step['upcoming'] }}<x-icon name="arrow-right" />
+                    @else
+                        <x-icon name="sun" />Le village se réveille
+                    @endif
+                </button>
+            </form>
+
+        @elseif ($m['phase'] === 'vote')
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="ballot" class="size-6 text-lamp" />Vote du village</h2>
+            <p class="prompt-help">{{ $m['say'] }}</p>
+            @include('games.play._timer_controls')
+
+            @php $voted = $m['vote']['voters']->filter(fn ($v) => $v['target'])->count(); $top = $m['vote']['tally']->max('votes') ?: 1; @endphp
+            {{-- Le décompte se lit à la taille du nom : le plus visé s'écrit le plus gros. --}}
+            <ul class="mt-4 space-y-1">
+                @forelse ($m['vote']['tally'] as $row)
+                    <li class="flex items-baseline justify-between gap-3">
+                        <span class="font-display truncate font-bold uppercase leading-tight" style="font-size: {{ round(0.95 + 0.9 * $row['votes'] / $top, 2) }}rem">
+                            n°{{ $row['player']->number }} {{ $row['player']->user->pseudo }}
+                            @if ($m['vote']['raven'] === $row['player']->id)<span class="text-xs font-normal normal-case text-label">(+2 du corbeau)</span>@endif
+                        </span>
+                        <span class="font-display tabular shrink-0 font-bold text-mark">{{ $row['votes'] }}</span>
+                    </li>
+                @empty
+                    <li class="text-sm text-label">Aucun vote pour l'instant.</li>
+                @endforelse
+            </ul>
+            <details class="mt-3 text-sm" data-keep="master-voters">
+                <summary class="cursor-pointer text-label">{{ $voted }} / {{ $m['vote']['voters']->count() }} joueur(s) ont voté · détail</summary>
+                <ul class="mt-2 divide-y divide-contour-soft">
+                    @foreach ($m['vote']['voters'] as $v)
+                        <li class="flex items-center justify-between gap-3 py-1.5">
+                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->user->pseudo }}</span>
+                            @if ($v['target_player'])
+                                <span class="shrink-0 text-lamp">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->user->pseudo }}</span>
+                            @else
+                                <span class="shrink-0 text-label">n'a pas voté</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </details>
+
+            <form method="POST" action="{{ route('games.master.close', $game) }}" class="mt-4">@csrf
+                <button class="btn btn-primary btn-block">Clore le vote</button>
+            </form>
+
+        @elseif ($m['phase'] === 'tie')
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="scale" class="size-6 text-lamp" />Égalité</h2>
+            <p class="prompt-help">{{ $m['say'] }}</p>
+            <div class="mt-4 grid gap-2">
+                @foreach ($m['tie'] as $p)
+                    <form method="POST" action="{{ route('games.master.tie', $game) }}">@csrf
+                        <input type="hidden" name="player_id" value="{{ $p->id }}">
+                        <button class="btn btn-danger w-full">Éliminer n°{{ $p->number }} {{ $p->user->pseudo }}</button>
+                    </form>
+                @endforeach
+                <form method="POST" action="{{ route('games.master.tie', $game) }}">@csrf
+                    <button class="btn w-full">Personne n'est éliminé</button>
+                </form>
             </div>
 
-            <p data-mask class="mt-3 text-sm text-mute">
-                Loups, couple, infecté, envoûtés, protégé… Affiche-les quand personne ne regarde ton écran.
+        @elseif ($m['phase'] === 'hunter')
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="bow" class="size-6 text-lamp" />Le chasseur tire</h2>
+            <p class="prompt-help">
+                {{ $m['say'] }}
+                @if ($m['hunter']) (n°{{ $m['hunter']->number }} {{ $m['hunter']->user->pseudo }}) @endif
             </p>
+            <form method="POST" action="{{ route('games.master.hunter', $game) }}" class="mt-4">@csrf
+                <button class="btn w-full">Le chasseur ne tire pas</button>
+            </form>
 
-            <div data-secret class="mt-3 space-y-3">
-                @include('games.play._secrets', ['secrets' => $m['secrets']])
-            </div>
-        </section>
+        @elseif ($m['next'])
+            <h2 class="prompt-title flex items-center gap-2">
+                <x-icon :name="$m['phase'] === 'day' ? 'sun' : 'dawn'" class="size-6 text-lamp" />{{ $m['phase'] === 'day' ? 'Jour '.$game->day_number : 'Le village est éveillé' }}
+            </h2>
+            <p class="mt-3 rounded-[5px] bg-ink/70 px-3 py-2.5 italic">« {{ $m['say'] }} »</p>
+            @if ($m['phase'] === 'day')
+                @include('games.play._timer_controls')
+            @endif
+            <form method="POST" action="{{ route($m['next']['route'], $game) }}" class="mt-4">@csrf
+                <button class="btn btn-primary btn-block">@isset($m['next']['icon'])<x-icon :name="$m['next']['icon']" />@endisset{{ $m['next']['label'] }}</button>
+            </form>
+        @endif
+    </section>
+@endif
 
-        @include('games._events', ['events' => $events])
-        @include('games.play._composition')
+{{-- Tout ce que le maître sait : couple, infecté, envoûtés… (masqué par défaut) --}}
+<section class="panel" data-reveal="summary" data-revealed="false">
+    <div class="flex items-center justify-between gap-3">
+        <h2 class="section-title flex items-center gap-2"><x-icon name="lock" class="size-4" />Infos secrètes</h2>
+        @if ($game->table_mode)
+            <button type="button" class="btn btn-sm peek" data-reveal-peek="summary" aria-pressed="false"><x-icon name="eye" />Maintiens</button>
+        @else
+            <button type="button" class="btn btn-sm" data-reveal-toggle="summary" data-show="Afficher" data-hide="Masquer" aria-pressed="false">Afficher</button>
+        @endif
     </div>
-</div>
+    <p data-mask class="mt-3 text-sm text-label">Loups, couple, infecté, envoûtés, protégé… Affiche-les quand personne ne regarde ton écran.</p>
+    <div data-secret class="mt-3 space-y-3">
+        @include('games.play._secrets', ['secrets' => $m['secrets']])
+    </div>
+</section>

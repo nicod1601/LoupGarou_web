@@ -34,6 +34,9 @@ if (form) {
 
     [places, ...inputs].forEach((el) => el.addEventListener('input', refresh));
 
+    // Mode Table : le maître est forcément humain, on décoche le maître automatique (et inversement).
+    const table = form.querySelector('[data-table-mode]');
+
     // Maître du jeu automatique : pas de choix du maître, et les rôles joués à la voix sont grisés (remis à 0).
     const auto = form.querySelector('[data-auto-master]');
     const applyAuto = () => {
@@ -53,7 +56,18 @@ if (form) {
         });
         refresh();
     };
-    auto?.addEventListener('change', applyAuto);
+    auto?.addEventListener('change', () => {
+        if (auto.checked && table) {
+            table.checked = false;
+        }
+        applyAuto();
+    });
+    table?.addEventListener('change', () => {
+        if (table.checked && auto?.checked) {
+            auto.checked = false;
+            applyAuto();
+        }
+    });
 
     // Boutons + / − : respectent min, max et le pas de chaque rôle (3 frères, 2 sœurs).
     form.querySelectorAll('[data-step]').forEach((button) => {
@@ -78,9 +92,10 @@ if (form) {
 const live = document.querySelector('[data-live]');
 if (live) {
     // Un formulaire que le joueur a commencé à remplir est conservé lors d'une mise à jour.
+    // (les maisons de la carte sont liées au formulaire de la légende par l'attribut form).
     live.addEventListener('change', (event) => {
-        const form = event.target.closest('form[data-form]');
-        if (form) {
+        const form = event.target.form ?? event.target.closest('form[data-form]');
+        if (form?.dataset.form) {
             form.dataset.dirty = '1';
         }
     });
@@ -95,7 +110,8 @@ if (live) {
         const box = event.target;
         const max = parseInt(box.dataset?.max, 10);
         if (box.type === 'checkbox' && max) {
-            const checked = box.form.querySelectorAll(`input[type=checkbox][data-max]:checked`);
+            // form.elements inclut les cases liées par l'attribut form (les maisons de la carte).
+            const checked = [...box.form.elements].filter((el) => el.type === 'checkbox' && el.dataset.max && el.checked);
             if (checked.length > max) {
                 box.checked = false;
             }
@@ -149,16 +165,56 @@ if (live) {
         button.setAttribute('aria-pressed', String(on));
     };
 
+    // Mode Table : le maître voit les rôles seulement tant qu'il maintient le bouton appuyé.
+    const peeking = new Set();
+
     const applyReveal = () => {
         const targets = [...live.querySelectorAll('[data-reveal]')];
         targets.forEach((el) => {
-            el.dataset.revealed = String(revealed.has(el.dataset.reveal));
+            el.dataset.revealed = String(revealed.has(el.dataset.reveal) || peeking.has(el.dataset.reveal));
         });
         live.querySelectorAll('[data-reveal-toggle]').forEach((button) => label(button, revealed.has(button.dataset.revealToggle)));
         live.querySelectorAll('[data-reveal-all]').forEach((button) => {
             label(button, targets.length > 0 && targets.every((el) => revealed.has(el.dataset.reveal)));
         });
     };
+
+    const startPeek = (button) => {
+        const id = button.dataset.revealPeek;
+        const ids = id === 'all' ? [...button.closest('section').querySelectorAll('[data-reveal]')].map((el) => el.dataset.reveal) : [id];
+        ids.forEach((one) => peeking.add(one));
+        button.setAttribute('aria-pressed', 'true');
+        applyReveal();
+    };
+    const stopPeek = () => {
+        if (peeking.size === 0) {
+            return;
+        }
+        peeking.clear();
+        live.querySelectorAll('[data-reveal-peek]').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+        applyReveal();
+    };
+    live.addEventListener('pointerdown', (event) => {
+        const button = event.target.closest('[data-reveal-peek]');
+        if (button) {
+            event.preventDefault();
+            startPeek(button);
+        }
+    });
+    live.addEventListener('keydown', (event) => {
+        const button = event.target.closest?.('[data-reveal-peek]');
+        if (button && (event.key === ' ' || event.key === 'Enter')) {
+            event.preventDefault();
+            startPeek(button);
+        }
+    });
+    live.addEventListener('contextmenu', (event) => {
+        if (event.target.closest('[data-reveal-peek]')) {
+            event.preventDefault();
+        }
+    });
+    ['pointerup', 'pointercancel', 'keyup', 'blur'].forEach((type) => window.addEventListener(type, stopPeek));
+    document.addEventListener('visibilitychange', stopPeek);
 
     live.addEventListener('click', (event) => {
         const one = event.target.closest('[data-reveal-toggle]');
@@ -296,7 +352,9 @@ if (live) {
 
     // ----- Notes de suspicion : privées, gardées sur cet appareil -----
     const notesKey = `loupgarou-notes:${live.dataset.game}`;
-    const noteCycle = ['', '🐺', '😇', '❓'];
+    // L : loup, I : innocent, ? : doute.
+    const noteCycle = ['', 'L', 'I', '?'];
+    const pencil = '<svg class="icon size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3.5 3.5"/></svg>';
     let notes = {};
     try {
         notes = JSON.parse(window.localStorage.getItem(notesKey) ?? '{}') ?? {};
@@ -306,8 +364,13 @@ if (live) {
     const applyNotes = () => {
         live.querySelectorAll('[data-note-for]').forEach((button) => {
             const note = notes[button.dataset.noteFor] ?? '';
-            button.textContent = note || '✎';
+            if (note) {
+                button.textContent = note;
+            } else {
+                button.innerHTML = pencil;
+            }
             button.dataset.empty = String(!note);
+            button.dataset.note = note;
         });
         live.querySelectorAll('[data-note-show]').forEach((badge) => {
             const note = notes[badge.dataset.noteShow] ?? '';
@@ -407,7 +470,7 @@ if (live) {
     };
     const spawnFirefly = () => {
         const zone = live.querySelector('[data-fireflies]');
-        const area = zone?.querySelector('[data-firefly-area]');
+        const area = zone?.matches('[data-firefly-area]') ? zone : zone?.querySelector('[data-firefly-area]');
         if (area && document.visibilityState === 'visible') {
             const dot = document.createElement('button');
             dot.type = 'button';
@@ -431,8 +494,79 @@ if (live) {
     };
     spawnFirefly();
 
+    // ----- Désigner un joueur sur la carte -----
+    // La consigne de la légende résume le choix ; au clavier, le numéro de la maison puis Entrée.
+    const showChoice = () => {
+        const form = live.querySelector('[data-pick-form]');
+        const choice = form?.querySelector('[data-choice]');
+        if (!choice) {
+            return;
+        }
+        const picked = [...form.elements].filter((el) => el.matches('[data-seat-input]') && el.checked);
+        choice.dataset.filled = String(picked.length > 0);
+        choice.querySelector('[data-choice-text]').textContent = picked.length
+            ? picked.map((el) => el.dataset.label).join(' et ')
+            : choice.dataset.emptyText;
+    };
+    live.addEventListener('change', (event) => {
+        if (event.target.matches('[data-seat-input]')) {
+            showChoice();
+        }
+    });
+    let typed = '';
+    let typedTimer = null;
+    document.addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input:not([data-seat-input]), select, textarea')) {
+            return;
+        }
+        const form = live.querySelector('[data-pick-form]');
+        if (!form) {
+            return;
+        }
+        if (/^[0-9]$/.test(event.key)) {
+            typed = (typed + event.key).slice(-2);
+            window.clearTimeout(typedTimer);
+            typedTimer = window.setTimeout(() => {
+                typed = '';
+            }, 700);
+            // « 1 » puis « 2 » vise la maison 12 si elle existe, sinon la 2.
+            const house = live.querySelector(`[data-seat-number="${Number(typed)}"]`) ?? live.querySelector(`[data-seat-number="${Number(event.key)}"]`);
+            const input = house?.querySelector('[data-seat-input]');
+            if (input) {
+                input.checked = input.type === 'checkbox' ? !input.checked : true;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                input.focus({ preventScroll: true });
+            }
+        } else if (event.key === 'Enter' && event.target.matches('[data-seat-input], body')) {
+            event.preventDefault();
+            form.requestSubmit(form.querySelector('[data-choice-submit]'));
+        }
+    });
+
+    // ----- La nuit tombe / le jour se lève : la carte change de lumière en douceur -----
+    let lastPhase = null;
+    const animatePhase = () => {
+        const map = live.querySelector('.map');
+        if (!map) {
+            return;
+        }
+        const phase = map.dataset.phase;
+        if (lastPhase && lastPhase !== phase) {
+            map.dataset.phase = lastPhase;
+            if (phase === 'night') {
+                map.toggleAttribute('data-nightfall', true);
+            }
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+                map.dataset.phase = phase;
+            }));
+        }
+        lastPhase = phase;
+    };
+
     // Tout ce qui doit être réappliqué après chaque mise à jour de l'écran.
     const afterRender = () => {
+        animatePhase();
+        showChoice();
         showFireflyScore();
         applyReveal();
         applyHold();
