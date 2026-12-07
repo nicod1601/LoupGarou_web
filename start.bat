@@ -3,11 +3,15 @@ title Loup-Garou - Serveur + Tailscale Funnel
 cd /d "%~dp0"
 
 echo [1/3] Preparation des images de profil...
-php artisan storage:link --no-interaction
-if errorlevel 1 (
-	echo Impossible de creer le lien public des images.
-	pause
-	exit /b 1
+if exist "public\storage\" (
+	echo Le lien public des images existe deja.
+) else (
+	php artisan storage:link --no-interaction
+	if errorlevel 1 (
+		echo Impossible de creer le lien public des images.
+		pause
+		exit /b 1
+	)
 )
 echo.
 
