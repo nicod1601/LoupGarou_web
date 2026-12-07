@@ -22,10 +22,11 @@
                     @if (auth()->user()->isAdmin())
                         <a href="{{ route('admin.index') }}" class="btn btn-sm sm:min-h-10 sm:px-4 sm:py-2 sm:text-sm">Admin</a>
                     @endif
-                    <div class="flex items-center gap-2">
+                    <a href="{{ route('profile.edit') }}" title="Mon profil" aria-label="Mon profil"
+                       @class(['flex min-h-11 items-center gap-2 rounded-full border border-transparent py-1 pl-1 pr-1 transition hover:border-line md:pr-3 sm:min-h-10', 'border-gold/60 bg-panel' => request()->routeIs('profile.*')])>
                         <img src="{{ auth()->user()->avatar_url }}" alt="" class="size-8 rounded-full border border-line object-cover">
                         <span class="hidden max-w-32 truncate text-sm font-semibold md:inline">{{ auth()->user()->pseudo }}</span>
-                    </div>
+                    </a>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
                         <button class="btn btn-sm sm:min-h-10 sm:px-4 sm:py-2 sm:text-sm" type="submit">Déconnexion</button>

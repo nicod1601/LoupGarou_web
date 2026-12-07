@@ -1,0 +1,5 @@
+@extends('errors.page')
+@section('code', '429')
+@section('heading', 'Doucement !')
+@section('text', "Trop de tentatives en peu de temps. Patiente une minute avant de réessayer.")
+@section('icon', 'idiot_du_village')

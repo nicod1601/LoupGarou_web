@@ -118,6 +118,16 @@ class AuthTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_error_pages_use_the_site_design_and_explain_what_happened(): void
+    {
+        $this->get('/page-qui-nexiste-pas')->assertNotFound()->assertSee('Page introuvable');
+
+        $this->actingAs(User::factory()->create())->get(route('admin.index'))
+            ->assertForbidden()
+            ->assertSee('Réservé aux administrateurs.')
+            ->assertSee('Retour aux parties');
+    }
+
     public function test_admin_area_is_restricted_to_admins(): void
     {
         $this->actingAs(User::factory()->create())->get(route('admin.index'))->assertForbidden();

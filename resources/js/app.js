@@ -110,6 +110,57 @@ if (live) {
         });
     };
 
+    // Maître du jeu : rôles et infos secrètes masqués par défaut. Ce qui est affiché est gardé
+    // sur cet appareil (et réappliqué après chaque mise à jour de l'écran).
+    const revealKey = `loupgarou-reveal:${window.location.pathname}`;
+    const revealed = new Set();
+    try {
+        JSON.parse(window.sessionStorage.getItem(revealKey) ?? '[]').forEach((id) => revealed.add(id));
+    } catch (error) {
+        // Stockage indisponible : l'état ne sera simplement pas conservé.
+    }
+
+    const label = (button, on) => {
+        button.textContent = on ? button.dataset.hide : button.dataset.show;
+        button.setAttribute('aria-pressed', String(on));
+    };
+
+    const applyReveal = () => {
+        const targets = [...live.querySelectorAll('[data-reveal]')];
+        targets.forEach((el) => {
+            el.dataset.revealed = String(revealed.has(el.dataset.reveal));
+        });
+        live.querySelectorAll('[data-reveal-toggle]').forEach((button) => label(button, revealed.has(button.dataset.revealToggle)));
+        live.querySelectorAll('[data-reveal-all]').forEach((button) => {
+            label(button, targets.length > 0 && targets.every((el) => revealed.has(el.dataset.reveal)));
+        });
+    };
+
+    live.addEventListener('click', (event) => {
+        const one = event.target.closest('[data-reveal-toggle]');
+        const all = event.target.closest('[data-reveal-all]');
+        if (!one && !all) {
+            return;
+        }
+
+        if (one) {
+            const id = one.dataset.revealToggle;
+            revealed.has(id) ? revealed.delete(id) : revealed.add(id);
+        } else {
+            const ids = [...live.querySelectorAll('[data-reveal]')].map((el) => el.dataset.reveal);
+            const everyShown = ids.every((id) => revealed.has(id));
+            ids.forEach((id) => (everyShown ? revealed.delete(id) : revealed.add(id)));
+        }
+
+        try {
+            window.sessionStorage.setItem(revealKey, JSON.stringify([...revealed]));
+        } catch (error) {
+            // Sans stockage, l'affichage reste valable jusqu'au prochain rechargement.
+        }
+        applyReveal();
+    });
+    applyReveal();
+
     const poll = async () => {
         if (document.visibilityState !== 'visible') {
             return;
@@ -130,6 +181,7 @@ if (live) {
                 live.innerHTML = html;
                 live.dataset.hash = hash;
                 restore(saved);
+                applyReveal();
             }
         } catch (error) {
             // Réseau coupé : on réessaiera au prochain tour.

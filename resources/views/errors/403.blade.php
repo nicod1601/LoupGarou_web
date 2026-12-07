@@ -1,0 +1,5 @@
+@extends('errors.page')
+@section('code', '403')
+@section('heading', 'Accès refusé')
+@section('text', $exception->getMessage() ?: "Tu n'as pas le droit d'accéder à cette page.")
+@section('icon', 'ancien')
