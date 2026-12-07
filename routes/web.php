@@ -31,6 +31,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/parties/{game}/rejoindre', [GameController::class, 'join'])->name('games.join');
     Route::post('/parties/{game}/quitter', [GameController::class, 'leave'])->name('games.leave');
     Route::post('/parties/{game}/lancer', [GameController::class, 'start'])->name('games.start');
+    Route::post('/parties/{game}/relancer', [GameController::class, 'relaunch'])->name('games.relaunch');
     Route::delete('/parties/{game}', [GameController::class, 'destroy'])->name('games.destroy');
 
     // Déroulement de la partie.
@@ -47,6 +48,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/chasseur', [GameFlowController::class, 'skipHunter'])->name('hunter');
         Route::post('/eliminer', [GameFlowController::class, 'eliminate'])->name('eliminate');
         Route::post('/ressusciter', [GameFlowController::class, 'revive'])->name('revive');
+        Route::post('/minuteur', [GameFlowController::class, 'timer'])->name('timer');
+        Route::post('/touche', [GameFlowController::class, 'touched'])->name('touched');
         Route::post('/terminer', [GameFlowController::class, 'end'])->name('end');
     });
 

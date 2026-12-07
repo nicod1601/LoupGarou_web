@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
  */
 class GameView
 {
-    public function __construct(private GameEngine $engine) {}
+    public function __construct(private GameEngine $engine, private AutoMaster $auto, private TableNotices $notices) {}
 
     /** @return array<string, mixed> */
     public function screen(Game $game, User $user): array
@@ -24,27 +24,40 @@ class GameView
 
         $me = $game->players->firstWhere('user_id', $user->id);
         $isMaster = $game->isMaster($user);
+        // Mode fantôme : un joueur éliminé voit tout, comme le maître (mais sans rien piloter).
+        $isGhost = $me !== null && ! $me->is_alive && $game->ghost_mode && $game->isOngoing();
 
         $data = [
             'game' => $game,
             'isMaster' => $isMaster,
+            // L'hôte lance, relance et arrête la partie (le créateur quand le maître est automatique).
+            'isHost' => $game->isHost($user),
             'me' => $me,
             'rolesConfig' => config('loupgarou.roles'),
             'canJoin' => $game->isWaiting() && ! $me && ! $isMaster && ! $game->isFull(),
             'canDelete' => $isMaster || $user->id === $game->creator_id || $user->isAdmin(),
             'seats' => collect(range(1, $game->max_players))
                 ->map(fn (int $n) => $game->players->firstWhere('number', $n) ?? $n),
-            'events' => $this->events($game, $isMaster ? null : $me, $isMaster),
+            'events' => $this->events($game, $me, $isMaster || $isGhost),
             'master' => null,
             'player' => null,
             'winner' => $game->winner ? config("loupgarou.winners.{$game->winner}", $game->winner) : null,
+            'timer' => $this->clock($game, $me),
+            'recap' => $game->isEnded() ? $this->recap($game) : null,
+            'nextGame' => $game->next_game_id ? route('games.show', $game->next_game_id) : null,
+            // Garder l'écran allumé tant que la partie tourne (maître et joueurs).
+            'wake' => $game->isOngoing() && ($isMaster || $me !== null),
+            // Ambiance de la carte : la nuit l'assombrit.
+            'mapPhase' => $game->isWaiting() ? 'waiting' : ($game->isEnded() ? 'ended' : $game->phase),
+            // Mode Table : la nuit, l'écran des joueurs devient très sombre (aucune lumière ne trahit qui joue).
+            'dim' => $game->table_mode && $game->isOngoing() && $game->phase === GameEngine::PHASE_NIGHT && ! $isMaster,
         ];
 
         if ($game->isStarted()) {
             if ($isMaster) {
                 $data['master'] = $this->master($game);
             } elseif ($me) {
-                $data['player'] = $this->player($game, $me);
+                $data['player'] = $this->player($game, $me, $isGhost);
             }
         }
 
@@ -52,23 +65,119 @@ class GameView
     }
 
     // ------------------------------------------------------------------
+    // Compte à rebours
+    // ------------------------------------------------------------------
+
+    /**
+     * Le compte à rebours affiché en haut de l'écran : le minuteur du débat ou du vote,
+     * ou, sans maître humain, le temps qui reste avant que le site passe à la suite.
+     * La nuit, seuls les joueurs qui ont encore un choix à faire voient le temps de l'étape
+     * (les autres n'apprennent rien du rythme des étapes).
+     *
+     * @return array{label: string, seconds: int, ends_at: int}|null
+     */
+    private function clock(Game $game, ?GamePlayer $me): ?array
+    {
+        $timer = $this->engine->timer($game);
+        if ($timer) {
+            return [
+                'label' => $timer['phase'] === GameEngine::PHASE_VOTE ? 'Temps pour voter' : 'Temps de débat',
+                'seconds' => $timer['seconds'],
+                'ends_at' => $timer['ends_at'],
+            ];
+        }
+
+        if (! $game->auto_master || ! $game->isOngoing()) {
+            return null;
+        }
+
+        $deadline = $this->auto->deadline($game);
+        if ($deadline === null) {
+            return null;
+        }
+
+        $label = match ($game->phase) {
+            GameEngine::PHASE_INTRO, GameEngine::PHASE_DUSK => 'La nuit tombe dans',
+            GameEngine::PHASE_HUNTER => 'Le chasseur doit tirer avant',
+            GameEngine::PHASE_TIE => 'Manche de pierre-feuille-ciseaux',
+            GameEngine::PHASE_NIGHT => $me && $this->waitsFor($game, $me) ? 'Temps pour jouer' : null,
+            default => null,
+        };
+
+        return $label ? ['label' => $label] + $deadline : null;
+    }
+
+    /** Ce joueur a encore un choix à faire à l'étape de nuit en cours. */
+    private function waitsFor(Game $game, GamePlayer $me): bool
+    {
+        $step = $this->engine->currentStep($game);
+
+        return $step !== null
+            && config("loupgarou.night_steps.$step.kind") !== 'info'
+            && $this->engine->isActive($game, $step, $me)
+            && ! $this->engine->actionsOf($game, $step)->has($me->id);
+    }
+
+    // ------------------------------------------------------------------
     // Journal
     // ------------------------------------------------------------------
 
-    private function events(Game $game, ?GamePlayer $me, bool $isMaster): Collection
+    /** @param bool $seesSecrets maître du jeu ou fantôme : voit aussi le journal secret */
+    private function events(Game $game, ?GamePlayer $me, bool $seesSecrets): Collection
     {
         return GameEvent::where('game_id', $game->id)
-            ->where(function ($q) use ($me, $isMaster) {
+            ->where(function ($q) use ($game, $me, $seesSecrets) {
                 $q->where('visibility', GameEvent::PUBLIC);
-                if ($isMaster) {
+                if ($seesSecrets) {
                     $q->orWhere('visibility', GameEvent::MASTER);
-                } elseif ($me) {
+                }
+                // Mode Table : une info privée passe par le toucher du maître, pas par le journal
+                // (le journal doit rester le même sur tous les téléphones).
+                if ($me && ! $game->table_mode) {
                     $q->orWhere(fn ($q) => $q->where('visibility', GameEvent::PLAYER)->where('game_player_id', $me->id));
                 }
             })
             ->orderByDesc('id')
             ->limit(60)
             ->get();
+    }
+
+    /**
+     * Récap d'une partie terminée : qui était qui, puis tout le journal (secrets compris) et les votes, nuit après nuit.
+     *
+     * @return array{
+     *     players: Collection<int, array{player: GamePlayer, camp: string, won: bool}>,
+     *     days: Collection<int, array{day: int, events: Collection<int, GameEvent>, votes: Collection<int, string>}>
+     * }
+     */
+    private function recap(Game $game): array
+    {
+        $e = $this->engine;
+
+        $votes = GameAction::where('game_id', $game->id)->where('step', 'vote')->orderBy('id')->get()->groupBy('night');
+
+        $days = GameEvent::where('game_id', $game->id)
+            ->whereIn('visibility', [GameEvent::PUBLIC, GameEvent::MASTER])
+            ->orderBy('id')
+            ->get()
+            ->groupBy('day_number')
+            ->map(fn (Collection $events, int $day) => [
+                'day' => $day,
+                'events' => $events,
+                'votes' => ($votes->get($day) ?? collect())
+                    ->map(fn (GameAction $a) => $e->label($game, $a->game_player_id).' → '.$e->label($game, $a->target_id))
+                    ->values(),
+            ])
+            ->values();
+
+        return [
+            'players' => $game->players->map(fn (GamePlayer $p) => [
+                'player' => $p,
+                'camp' => $e->campOf($p),
+                'won' => $e->isWinner($game, $p),
+            ]),
+            'days' => $days,
+        ];
     }
 
     // ------------------------------------------------------------------
@@ -95,17 +204,25 @@ class GameView
                 'tags' => $this->tags($game, $p),
             ]),
             'secrets' => $this->secrets($game),
+            // Mode Table : les infos à donner en touchant les joueurs, pas encore données.
+            'touch' => $game->isOngoing() ? $this->notices->pending($game) : collect(),
+            // Marques sur la carte : votes des loups la nuit, voix du village au vote.
+            'marks' => match ($game->phase) {
+                GameEngine::PHASE_NIGHT => $e->currentStep($game) === 'loups' ? $e->wolfTally($game)->all() : [],
+                GameEngine::PHASE_VOTE => $e->voteTally($game)->all(),
+                default => [],
+            },
         ];
 
         switch ($game->phase) {
             case GameEngine::PHASE_INTRO:
                 $view['say'] = 'Laisse les joueurs lire leur carte. Quand tout le monde est prêt : « Village, endormez-vous. »';
-                $view['next'] = ['route' => 'games.master.night', 'label' => '🌙 Faire tomber la nuit'];
+                $view['next'] = ['route' => 'games.master.night', 'label' => 'Faire tomber la nuit', 'icon' => 'moon'];
                 break;
 
             case GameEngine::PHASE_DUSK:
                 $view['say'] = 'Le village a voté. La nuit tombe : « Village, endormez-vous. »';
-                $view['next'] = ['route' => 'games.master.night', 'label' => '🌙 Faire tomber la nuit'];
+                $view['next'] = ['route' => 'games.master.night', 'label' => 'Faire tomber la nuit', 'icon' => 'moon'];
                 break;
 
             case GameEngine::PHASE_NIGHT:
@@ -114,7 +231,7 @@ class GameView
 
             case GameEngine::PHASE_DAY:
                 $view['say'] = 'Annonce les morts de la nuit (voir le journal) et laisse le village débattre.';
-                $view['next'] = ['route' => 'games.master.vote', 'label' => '🗳️ Ouvrir le vote'];
+                $view['next'] = ['route' => 'games.master.vote', 'label' => 'Ouvrir le vote', 'icon' => 'ballot'];
                 break;
 
             case GameEngine::PHASE_VOTE:
@@ -147,13 +264,21 @@ class GameView
         $actors = $e->stepActors($game, $step)->map(function (GamePlayer $p) use ($game, $step, $e, $actions, $def) {
             $active = $e->isActive($game, $step, $p);
             $action = $actions->get($p->id);
+            // Mode Table : un nouveau loup ne joue qu'une fois que le maître l'a touché.
+            $untouched = $def['actors'] === 'wolves' && ! $action && $this->notices->isWaiting($game, $p, wolf: true);
 
             return [
                 'player' => $p,
                 'active' => $active,
                 'done' => $action !== null,
                 'summary' => $action ? $this->describe($game, $step, $action) : null,
-                'state' => ! $p->is_alive ? 'dead' : (($def['kind'] === 'info' || ! $active) ? 'none' : ($action ? 'done' : 'waiting')),
+                'state' => match (true) {
+                    ! $p->is_alive => 'dead',
+                    $def['kind'] === 'info' || ! $active => 'none',
+                    $untouched => 'touch',
+                    $action !== null => 'done',
+                    default => 'waiting',
+                },
             ];
         });
 
@@ -176,6 +301,9 @@ class GameView
         if ($step === 'renard' || $step === 'voyante') {
             $extra['note'] = 'Le résultat est donné directement au joueur sur son téléphone.';
         }
+        if ($step === 'cupidon' && $game->table_mode) {
+            $extra['note'] = 'Mode Table : à l\'étape suivante, tu iras toucher les deux amoureux. Leur téléphone ne leur dira rien.';
+        }
 
         return [
             'key' => $step,
@@ -193,6 +321,11 @@ class GameView
     {
         $e = $this->engine;
         $kind = config("loupgarou.night_steps.$step.kind");
+
+        // Étape facultative passée (corbeau, loup blanc…).
+        if ($action->target_id === null && $action->data === null) {
+            return 'ne fait rien';
+        }
 
         return match ($kind) {
             'pick_one', 'wolves' => '→ '.$e->label($game, $action->target_id)
@@ -317,13 +450,52 @@ class GameView
     // ------------------------------------------------------------------
 
     /** @return array<string, mixed> */
-    private function player(Game $game, GamePlayer $me): array
+    private function player(Game $game, GamePlayer $me, bool $isGhost): array
     {
+        $prompt = $this->prompt($game, $me);
+        $playing = $me->is_alive && $game->isOngoing();
+
         return [
-            'prompt' => $this->prompt($game, $me),
+            'prompt' => $prompt,
+            // Mode Table : aucun téléphone ne vibre, le maître du jeu appelle à voix haute.
+            'attention' => $game->table_mode ? null : $this->attention($game, $me, $prompt),
             'info' => $this->privateInfo($game, $me),
+            // Mode Table : ce que le maître lui a déjà dit en le touchant, écrit en petit sous son rôle.
+            'status' => $this->notices->touchedFor($game, $me)->pluck('text')->all(),
             'team' => config('loupgarou.teams.'.(config("loupgarou.roles.{$me->role}.team") ?? '')),
             'manual' => in_array($me->role, config('loupgarou.manual_roles'), true),
+            // Carte cachée (« maintenir pour voir ») et notes de suspicion : seulement en cours de jeu.
+            'hideRole' => $playing,
+            'notes' => $playing,
+            'ghost' => $isGhost,
+            'secrets' => $isGhost ? $this->secrets($game) : null,
+            // Sans maître humain, ou autour d'une table, tous les vivants touchent des lucioles la nuit :
+            // tout le monde a le doigt sur l'écran, on ne devine pas qui joue un rôle.
+            'fireflies' => $playing && ($game->auto_master || $game->table_mode) && $game->phase === GameEngine::PHASE_NIGHT,
+        ];
+    }
+
+    /**
+     * Une action attend le joueur : sert à le prévenir (vibration, titre de l'onglet).
+     * La clé change à chaque nouvelle action, pour ne prévenir qu'une fois.
+     *
+     * @param  array<string, mixed>  $prompt
+     * @return array{key: string, night: bool}|null
+     */
+    private function attention(Game $game, GamePlayer $me, array $prompt): ?array
+    {
+        if (! in_array($prompt['type'], ['target', 'camp', 'infect', 'witch', 'duel'], true)) {
+            return null;
+        }
+
+        $done = $prompt['submitted'] ?? (($prompt['selected'] ?? null) !== null);
+        if ($done) {
+            return null;
+        }
+
+        return [
+            'key' => implode('-', [$game->id, $me->id, $game->day_number, $game->phase, $prompt['step'] ?? $prompt['action'] ?? $prompt['type']]),
+            'night' => $game->phase === GameEngine::PHASE_NIGHT,
         ];
     }
 
@@ -335,6 +507,7 @@ class GameView
     private function prompt(Game $game, GamePlayer $me): array
     {
         $e = $this->engine;
+        $auto = $game->auto_master;
 
         if ($game->isEnded()) {
             return ['type' => 'ended'];
@@ -343,7 +516,7 @@ class GameView
         if ($game->phase === GameEngine::PHASE_HUNTER && $e->pendingHunter($game)?->id === $me->id) {
             return [
                 'type' => 'target', 'action' => 'hunter', 'max' => 1,
-                'title' => '🏹 Dernière balle !',
+                'title' => 'Dernière balle !', 'icon' => 'bow',
                 'help' => 'Tu es mort : choisis un joueur à emporter avec toi.',
                 'options' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive)->values(),
                 'selected' => [], 'submitted' => false, 'button' => 'Tirer',
@@ -357,27 +530,33 @@ class GameView
         switch ($game->phase) {
             case GameEngine::PHASE_INTRO:
             case GameEngine::PHASE_DUSK:
-                return ['type' => 'wait', 'title' => 'Le village est éveillé', 'help' => 'Le maître du jeu va bientôt faire tomber la nuit.'];
+                return ['type' => 'wait', 'title' => 'Le village est éveillé', 'help' => $auto
+                    ? 'La nuit va bientôt tomber. Quand ce sera ton tour, ton écran te le dira.'
+                    : 'Le maître du jeu va bientôt faire tomber la nuit.'];
 
             case GameEngine::PHASE_DAY:
-                return ['type' => 'wait', 'title' => '☀️ Le jour est levé', 'help' => 'Discutez entre vous. Le maître du jeu ouvrira le vote.'];
+                return ['type' => 'wait', 'title' => 'Le jour est levé', 'icon' => 'sun', 'help' => $auto
+                    ? 'Discutez entre vous : le vote s\'ouvrira à la fin du temps de débat.'
+                    : 'Discutez entre vous. Le maître du jeu ouvrira le vote.'];
 
             case GameEngine::PHASE_TIE:
-                return ['type' => 'wait', 'title' => 'Égalité', 'help' => 'Le maître du jeu tranche.'];
+                return $auto ? $this->duelPrompt($game, $me) : ['type' => 'wait', 'title' => 'Égalité', 'help' => 'Le maître du jeu tranche.'];
 
             case GameEngine::PHASE_HUNTER:
-                return ['type' => 'wait', 'title' => '🏹 Le chasseur va tirer', 'help' => 'Patientez un instant.'];
+                return ['type' => 'wait', 'title' => 'Le chasseur va tirer', 'icon' => 'bow', 'help' => 'Patientez un instant.'];
 
             case GameEngine::PHASE_VOTE:
                 if (! $e->canVote($me)) {
-                    return ['type' => 'wait', 'title' => '🚫 Tu ne peux plus voter', 'help' => 'Tu as perdu ton droit de vote.'];
+                    return ['type' => 'wait', 'title' => 'Tu ne peux plus voter', 'icon' => 'lock', 'help' => 'Tu as perdu ton droit de vote.'];
                 }
                 $mine = $e->actionsOf($game, 'vote')->get($me->id);
 
                 return [
                     'type' => 'target', 'action' => 'vote', 'max' => 1,
-                    'title' => '🗳️ Qui éliminer ?',
-                    'help' => 'Ton vote peut être modifié tant que le maître n\'a pas clos le vote.',
+                    'title' => 'Qui éliminer ?', 'icon' => 'ballot',
+                    'help' => $auto
+                        ? 'Ton vote peut être modifié jusqu\'à la fin du temps. Le vote se clôt aussi quand tout le monde a voté.'
+                        : 'Ton vote peut être modifié tant que le maître n\'a pas clos le vote.',
                     'options' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive && $p->id !== $me->id)->values(),
                     'selected' => $mine ? [$mine->target_id] : [], 'submitted' => (bool) $mine, 'button' => 'Voter',
                 ];
@@ -389,28 +568,71 @@ class GameView
         return ['type' => 'wait', 'title' => '…', 'help' => ''];
     }
 
+    /**
+     * Égalité au vote sans maître humain : les ex æquo jouent à pierre-feuille-ciseaux, les autres regardent.
+     *
+     * @return array<string, mixed>
+     */
+    private function duelPrompt(Game $game, GamePlayer $me): array
+    {
+        $duel = $this->auto->duel($game);
+        $players = collect($duel['players'] ?? [])->map(fn (int $id) => $this->engine->label($game, $id))->implode(', ');
+
+        if (! $duel || ! in_array($me->id, $duel['players'], true)) {
+            return ['type' => 'wait', 'title' => 'Égalité', 'icon' => 'scale', 'help' => "$players se départagent au pierre-feuille-ciseaux. Le perdant est éliminé."];
+        }
+
+        return [
+            'type' => 'duel', 'step' => 'duel-'.$duel['round'],
+            'title' => 'Pierre, feuille, ciseaux !', 'icon' => 'scale',
+            'help' => "Égalité au vote entre $players. Choisis ton signe : le perdant est éliminé. Sans choix à temps, le hasard choisit pour toi.",
+            'round' => $duel['round'],
+            'selected' => $duel['choices'][$me->id] ?? null,
+            'submitted' => isset($duel['choices'][$me->id]),
+        ];
+    }
+
     /** @return array<string, mixed> */
     private function nightPrompt(Game $game, GamePlayer $me): array
     {
         $e = $this->engine;
         $step = $e->currentStep($game);
-        $sleep = ['type' => 'sleep', 'title' => '🌙 C\'est la nuit', 'help' => 'Ferme les yeux et attends que le maître du jeu t\'appelle.'];
+        $sleep = ['type' => 'sleep', 'title' => 'C\'est la nuit', 'icon' => 'moon', 'help' => match (true) {
+            $game->auto_master => 'Tu dors. Attrape les lucioles en attendant : si c\'est ton tour, ton écran te le dira.',
+            $game->table_mode => 'Ferme les yeux. Garde un doigt sur l\'écran et touche les lucioles : tout le monde fait pareil.',
+            default => 'Ferme les yeux et attends que le maître du jeu t\'appelle.',
+        }];
 
         if ($step === null || ! $e->stepActors($game, $step)->contains('id', $me->id)) {
+            return $sleep;
+        }
+
+        // Mode Table : ce qui se fait au toucher (les amoureux) n'apparaît pas sur le téléphone.
+        if ($game->table_mode && in_array($step, config('loupgarou.touch_steps'), true)) {
             return $sleep;
         }
 
         $def = config("loupgarou.night_steps.$step");
         $kind = $def['kind'];
         $mine = $e->actionsOf($game, $step)->get($me->id);
-        $base = ['title' => $def['title'], 'help' => $def['help'], 'step' => $step];
+
+        // Mode Table : un nouveau loup (infecté, enfant sauvage) dort tant que le maître ne l'a pas touché.
+        if ($def['actors'] === 'wolves' && $this->notices->isWaiting($game, $me, wolf: true)) {
+            return $sleep;
+        }
+        $base = ['title' => $def['title'], 'help' => $def['help'], 'step' => $step, 'optional' => $def['optional'] ?? false];
 
         if ($kind === 'info') {
             return $base + ['type' => 'info', 'lines' => $this->infoLines($game, $step, $me)];
         }
 
         if (! $e->isActive($game, $step, $me)) {
-            return ['type' => 'woken', 'title' => '🌙 Le maître du jeu t\'a réveillé', 'help' => 'Tu n\'as aucune action possible cette nuit. Reste tranquille.'];
+            // Sans maître humain, rien ne doit trahir le rôle : on dort comme tout le monde.
+            if ($game->auto_master) {
+                return $sleep;
+            }
+
+            return ['type' => 'woken', 'title' => 'Le maître du jeu t\'a réveillé', 'icon' => 'eye', 'help' => 'Tu n\'as aucune action possible cette nuit. Reste tranquille.'];
         }
 
         switch ($kind) {
@@ -434,6 +656,7 @@ class GameView
                     'submitted' => $mine !== null,
                     'result' => $result,
                     'allies' => $kind === 'wolves' ? $this->wolfPicks($game, $me) : null,
+                    'marks' => $kind === 'wolves' ? $this->wolfMarks($game, $me) : [],
                     'button' => $kind === 'wolves' ? 'Dévorer' : 'Valider',
                 ];
 
@@ -460,6 +683,21 @@ class GameView
         }
 
         return $sleep;
+    }
+
+    /**
+     * Les cibles des autres loups, en marques discrètes sur la carte.
+     *
+     * @return array<int, int> joueur visé => nombre de loups
+     */
+    private function wolfMarks(Game $game, GamePlayer $me): array
+    {
+        $wolves = $this->engine->stepActors($game, 'loups')->pluck('id');
+
+        return $this->engine->actionsOf($game, 'loups')
+            ->filter(fn (GameAction $a) => $a->game_player_id !== $me->id && $a->target_id && $wolves->contains($a->game_player_id))
+            ->countBy('target_id')
+            ->all();
     }
 
     /** Ce que les autres loups ont voté (les loups se concertent). */
@@ -501,22 +739,25 @@ class GameView
         $others = fn (Collection $players) => $players->reject(fn (GamePlayer $p) => $p->id === $me->id)
             ->map(fn (GamePlayer $p) => $e->label($game, $p->id))->implode(', ');
 
-        if ($e->isWolf($me) && $started) {
+        $table = $game->table_mode;
+
+        if ($e->isWolf($me) && $started && ! $this->notices->isWaiting($game, $me, wolf: true)) {
             $allies = $others($game->players->filter(fn (GamePlayer $p) => $e->isWolf($p)));
             $lines[] = ['role' => 'loup_garou', 'text' => $allies ? "Tes complices loups-garous : $allies." : 'Tu es le dernier loup-garou.'];
         }
-        if ($me->flag('infected')) {
+        if ($me->flag('infected') && ! $table) {
             $lines[] = ['role' => 'infect_pere_des_loups', 'text' => 'Tu as été infecté : tu es maintenant un loup-garou et tu gagnes avec les loups.'];
         }
         if ($me->role === 'chien_loup' && $me->flag('camp')) {
             $lines[] = ['role' => 'chien_loup', 'text' => 'Tu as choisi le camp : '.($me->flag('camp') === 'loups' ? 'les loups-garous.' : 'le village.')];
         }
         if ($me->role === 'enfant_sauvage' && $e->get($game, 'wild_model')) {
-            $lines[] = ['role' => 'enfant_sauvage', 'text' => 'Ton modèle est '.$e->label($game, $e->get($game, 'wild_model')).'.'.($e->isWolf($me) ? ' Il est mort : tu es devenu loup-garou.' : '')];
+            $turned = $e->isWolf($me) && ! $table ? ' Il est mort : tu es devenu loup-garou.' : '';
+            $lines[] = ['role' => 'enfant_sauvage', 'text' => 'Ton modèle est '.$e->label($game, $e->get($game, 'wild_model')).'.'.$turned];
         }
 
         $lovers = $e->get($game, 'lovers', []);
-        if (in_array($me->id, $lovers, true)) {
+        if (in_array($me->id, $lovers, true) && ! $table) {
             $partner = collect($lovers)->first(fn ($id) => $id !== $me->id);
             $lines[] = ['role' => 'cupidon', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi.'];
         }
@@ -526,7 +767,7 @@ class GameView
             $lines[] = ['role' => $me->role, 'text' => ($me->role === 'freres' ? 'Tes frères : ' : 'Ta sœur : ').$kin.'.'];
         }
 
-        if ($me->flag('charmed')) {
+        if ($me->flag('charmed') && ! $table) {
             $lines[] = ['role' => 'joueur_de_flute', 'text' => 'Tu as été envoûté par le joueur de flûte.'];
         }
         if ($me->role === 'joueur_de_flute') {
@@ -536,7 +777,7 @@ class GameView
             }
         }
         if ($me->flag('no_vote')) {
-            $lines[] = ['icon' => '🚫', 'text' => 'Tu as été démasqué : tu es toujours en vie mais tu ne peux plus voter.'];
+            $lines[] = ['icon' => 'lock', 'text' => 'Tu as été démasqué : tu es toujours en vie mais tu ne peux plus voter.'];
         }
         if ($me->role === 'sorciere') {
             $witch = $e->get($game, 'witch');

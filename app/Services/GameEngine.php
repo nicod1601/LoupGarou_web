@@ -303,6 +303,49 @@ class GameEngine
         return null;
     }
 
+    /** Lance le minuteur du débat ou du vote, affiché sur tous les écrans (0 seconde l'arrête). */
+    public function setTimer(Game $game, int $seconds): ?string
+    {
+        if (! $game->isOngoing() || ! in_array($game->phase, [self::PHASE_DAY, self::PHASE_VOTE], true)) {
+            return 'Le minuteur sert pendant le débat et le vote.';
+        }
+        if ($seconds !== 0 && ! in_array($seconds, config('loupgarou.timers'), true)) {
+            return 'Durée invalide.';
+        }
+
+        $this->startTimer($game, $seconds);
+        $game->save();
+
+        return null;
+    }
+
+    /** Pose (ou retire, avec 0) le minuteur de la phase en cours, sans vérifier la durée. */
+    public function startTimer(Game $game, int $seconds): void
+    {
+        $this->set($game, 'timer', $seconds === 0 ? null : [
+            'phase' => $game->phase,
+            'day' => (int) $game->day_number,
+            'seconds' => $seconds,
+            'ends_at' => now()->addSeconds($seconds)->getTimestamp(),
+        ]);
+    }
+
+    /**
+     * Le minuteur de la phase en cours (il disparaît tout seul quand la phase change).
+     *
+     * @return array{phase: string, day: int, seconds: int, ends_at: int}|null
+     */
+    public function timer(Game $game): ?array
+    {
+        $timer = $this->get($game, 'timer');
+
+        if (! $timer || ! $game->isOngoing() || $timer['phase'] !== $game->phase || $timer['day'] !== (int) $game->day_number) {
+            return null;
+        }
+
+        return $timer;
+    }
+
     // ------------------------------------------------------------------
     // Choix des joueurs
     // ------------------------------------------------------------------
@@ -337,6 +380,13 @@ class GameEngine
 
         $kind = config("loupgarou.night_steps.$step.kind");
         $attributes = ['target_id' => null, 'target2_id' => null, 'data' => null];
+
+        // Étape facultative (corbeau, loup blanc…) : le joueur peut choisir de ne rien faire.
+        if (! empty($in['pass']) && config("loupgarou.night_steps.$step.optional", false)) {
+            $this->saveAction($game, $me, $step, $attributes);
+
+            return null;
+        }
 
         switch ($kind) {
             case 'pick_one':
@@ -990,6 +1040,24 @@ class GameEngine
         return null;
     }
 
+    /** Ce joueur fait-il partie des gagnants de cette partie terminée ? (camp en fin de partie) */
+    public function isWinner(Game $game, GamePlayer $p): bool
+    {
+        return match ($game->winner) {
+            'village' => ! $this->isWolf($p) && config("loupgarou.roles.{$p->role}.team") !== 'solo',
+            'loups' => $this->isWolf($p),
+            'amoureux' => in_array($p->id, $this->get($game, 'lovers', []), true),
+            'joueur_de_flute', 'loup_blanc', 'ange', 'bouffon' => $p->role === $game->winner,
+            default => false,
+        };
+    }
+
+    /** Camp du joueur à la fin de la partie (un villageois infecté est passé chez les loups). */
+    public function campOf(GamePlayer $p): string
+    {
+        return $this->isWolf($p) ? 'loups' : (config("loupgarou.roles.{$p->role}.team") ?? 'village');
+    }
+
     private function finish(Game $game, string $winner): void
     {
         $game->winner = $winner;
@@ -1061,8 +1129,12 @@ class GameEngine
         return data_get($game->state ?? [], $key, $default);
     }
 
-    /** @param string|array<string, mixed> $key */
-    private function set(Game $game, string|array $key, mixed $value = null): void
+    /**
+     * Écrit dans la mémoire de la partie (à sauvegarder ensuite avec $game->save()).
+     *
+     * @param  string|array<string, mixed>  $key
+     */
+    public function set(Game $game, string|array $key, mixed $value = null): void
     {
         $state = $game->state ?? [];
         foreach (is_array($key) ? $key : [$key => $value] as $k => $v) {

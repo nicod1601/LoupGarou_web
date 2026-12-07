@@ -11,6 +11,27 @@ return [
     'min_players' => 4,
     'max_players' => 30,
 
+    // Durées proposées au maître du jeu pour le minuteur du débat et du vote (en secondes).
+    'timers' => [60, 120, 180, 300],
+
+    /*
+     * Maître du jeu automatique : durées en secondes.
+     * fake_step : durée tirée au hasard pour une étape de nuit où personne ne peut agir (rôle mort,
+     * pouvoir perdu…) ; une étape jouée ne se termine pas avant non plus. Ainsi la longueur de la
+     * nuit ne trahit pas quels rôles sont encore en jeu.
+     */
+    'auto' => [
+        'intro' => 20,          // lire sa carte avant la première nuit
+        'step_timeout' => 45,   // temps maximum pour jouer son rôle la nuit
+        'fake_step' => [8, 20],
+        'debate' => 180,
+        'vote' => 60,
+        'vote_grace' => 5,      // délai après le dernier vote avant la clôture
+        'hunter' => 30,
+        'duel' => 20,           // une manche de pierre-feuille-ciseaux en cas d'égalité au vote
+        'dusk' => 10,           // le temps de lire le résultat du vote avant la nuit
+    ],
+
     'teams' => [
         'loups' => 'Camp des loups-garous',
         'village' => 'Camp du village',
@@ -276,6 +297,12 @@ return [
      * Rôles sans action dans le site : le maître du jeu les gère à la voix
      * (et peut éliminer / ressusciter un joueur à la main si besoin).
      */
+    /*
+     * Mode Table : étapes de la nuit qui se font au toucher. Le maître du jeu touche les joueurs concernés
+     * (rien ne s'affiche ni ne vibre sur leur téléphone).
+     */
+    'touch_steps' => ['amoureux'],
+
     'manual_roles' => [
         'petite_fille', 'servante_devouee', 'juge_begue', 'chevalier_epee_rouillee', 'comedien',
     ],
@@ -287,6 +314,7 @@ return [
      * when   : 'first' (nuit 1 seulement), 'even' (nuits paires) ou 'any'
      * kind   : pick_one | pick_two | wolves | camp | infect | witch | info
      * power  : pouvoir du village, perdu à la mort de l'ancien lynché
+     * optional : le joueur peut choisir de ne rien faire (bouton « Ne rien faire »)
      */
     'night_steps' => [
         'enfant_sauvage' => [
@@ -370,7 +398,7 @@ return [
             'sleep' => 'Les loups-garous se rendorment.',
         ],
         'grand_mechant_loup' => [
-            'actors' => 'grand_mechant_loup', 'when' => 'any', 'kind' => 'pick_one',
+            'actors' => 'grand_mechant_loup', 'when' => 'any', 'kind' => 'pick_one', 'optional' => true,
             'name' => 'Grand méchant loup',
             'title' => 'Choisis une seconde victime',
             'help' => 'Possible tant qu\'aucun loup n\'est mort.',
@@ -386,7 +414,7 @@ return [
             'sleep' => 'L\'infect père des loups se rendort.',
         ],
         'loup_blanc' => [
-            'actors' => 'loup_blanc', 'when' => 'even', 'kind' => 'pick_one',
+            'actors' => 'loup_blanc', 'when' => 'even', 'kind' => 'pick_one', 'optional' => true,
             'name' => 'Loup blanc',
             'title' => 'Dévorer un autre loup ?',
             'help' => 'Une nuit sur deux, tu peux éliminer un de tes complices.',
@@ -402,7 +430,7 @@ return [
             'sleep' => 'La sorcière se rendort.',
         ],
         'corbeau' => [
-            'actors' => 'corbeau', 'when' => 'any', 'kind' => 'pick_one', 'power' => true,
+            'actors' => 'corbeau', 'when' => 'any', 'kind' => 'pick_one', 'power' => true, 'optional' => true,
             'name' => 'Corbeau',
             'title' => 'Qui désignes-tu au village ?',
             'help' => 'Il recevra 2 voix supplémentaires au prochain vote.',

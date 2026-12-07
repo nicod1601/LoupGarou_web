@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="grand_mechant_loup">
-<defs>
-<radialGradient id="bg" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#7a1c26"/><stop offset="1" stop-color="#2b0a10"/></radialGradient>
-<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d98b"/><stop offset=".5" stop-color="#b8923a"/><stop offset="1" stop-color="#f0cf7a"/></linearGradient>
-</defs>
-<circle cx="64" cy="64" r="62" fill="url(#rim)"/>
-<circle cx="64" cy="64" r="57" fill="url(#bg)"/>
-<circle cx="64" cy="64" r="51" fill="none" stroke="#f3d98b" stroke-opacity=".35" stroke-width="1"/>
+<circle cx="64" cy="64" r="62" fill="#0b1524"/>
+<circle cx="64" cy="64" r="60" fill="#172a44" stroke="#f2c14e" stroke-width="2.5"/>
+<circle cx="64" cy="64" r="53" fill="none" stroke="#98b7d9" stroke-opacity=".28" stroke-width="1" stroke-dasharray="2 3"/>
 <g transform="translate(19 19) scale(1.4)"><path d="M12 8 L27 23 L37 23 L52 8 L54 34 L45 47 L32 59 L19 47 L10 34 Z" fill="#f1e8cf"/><path d="M12 8 L24 24 L18 28 Z M52 8 L40 24 L46 28 Z" fill="#14101f" opacity=".25"/><path d="M17 31 L28 35 L27 39 L18 37 Z M47 31 L36 35 L37 39 L46 37 Z" fill="#ff5a4d"/><path d="M24 48 L40 48 L36 57 L28 57 Z" fill="#14101f"/><path d="M26 48 L29 54 L32 48 Z M32 48 L35 54 L38 48 Z" fill="#fff"/><path d="M27 43 L37 43 L32 50 Z" fill="#14101f"/></g>
 </svg>

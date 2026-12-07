@@ -2,29 +2,47 @@
 
 @source '../../storage/framework/views/*.php';
 
+/*
+ * Direction artistique : « la carte du village ».
+ * La partie se joue sur un plan topographique de nuit : encre bleu nuit, courbes de niveau,
+ * forêt, rivière, maisons éclairées (jaune lampe) tant que leurs habitants vivent.
+ * Polices du système uniquement (PC du lycée, réseau filtré) : Bahnschrift pour le lettrage
+ * de la carte (Windows), puis des sans-serif étroites ; Segoe UI / sans-serif système pour le texte.
+ */
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-display: 'Cinzel', 'Palatino Linotype', Palatino, Georgia, serif;
+    --font-sans: 'Segoe UI', system-ui, -apple-system, 'Roboto', 'Helvetica Neue', 'Noto Sans', Arial, sans-serif;
+    --font-display: 'Bahnschrift SemiCondensed', 'Bahnschrift', 'DIN Alternate', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow',
+        'Liberation Sans Narrow', 'Nimbus Sans Narrow', sans-serif;
 
     --breakpoint-xs: 30rem;
 
-    --color-night: #0c0a14;
-    --color-panel: #171325;
-    --color-panel-2: #201a33;
-    --color-line: #2e2745;
-    --color-moon: #e9e4d4;
-    --color-mute: #a39cbc;
-    --color-blood: #b3202a;
-    --color-blood-dark: #8a1820;
-    --color-gold: #d8b45a;
-    --color-gold-soft: #f3d98b;
+    /* Encre et papier de la carte */
+    --color-ink: #0b1524;
+    --color-sheet: #112035;
+    --color-sheet-2: #172a44;
+    --color-sheet-3: #1d3352;
+    --color-contour: #2a4365;
+    --color-contour-soft: #1c3150;
+    --color-paper: #e8eef5;
+    --color-label: #98b7d9;
 
-    --color-camp-loups: #c0303a;
-    --color-camp-village: #4c78c4;
-    --color-camp-solo: #8d5bd1;
+    /* Ce qui vit sur la carte */
+    --color-lamp: #f2c14e;
+    --color-lamp-soft: #f9dd94;
+    --color-lamp-ink: #241904;
+    --color-mark: #ff6b5e;
+    --color-mark-deep: #c8463b;
+    --color-forest: #173b2c;
+    --color-forest-2: #24583f;
+    --color-river: #3a6ea6;
+    --color-meadow: #1a2e46;
+    --color-ok: #7fd1a3;
 
-    --shadow-glow: 0 0 0 1px rgb(216 180 90 / 0.25), 0 10px 40px -10px rgb(216 180 90 / 0.25);
+    --color-camp-loups: #e8675c;
+    --color-camp-village: #74a7de;
+    --color-camp-solo: #b892e6;
+
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -33,43 +51,58 @@
         -webkit-text-size-adjust: 100%;
         -webkit-tap-highlight-color: transparent;
         scroll-behavior: smooth;
+        scrollbar-color: var(--color-contour) var(--color-ink);
     }
 
     body {
-        @apply bg-night text-moon font-sans antialiased;
+        @apply bg-ink text-paper font-sans antialiased;
         min-height: 100vh;
         min-height: 100dvh;
         padding-left: env(safe-area-inset-left);
         padding-right: env(safe-area-inset-right);
         padding-bottom: env(safe-area-inset-bottom);
+        background-image: url('/images/contours.svg');
+        background-size: 640px 640px;
+        background-attachment: fixed;
     }
 
-    /* Ciel : halo de lune et quelques étoiles (fixe, sans coût de scroll sur mobile). */
-    body::before {
-        content: '';
-        position: fixed;
-        inset: 0;
-        z-index: -1;
-        pointer-events: none;
-        background-image:
-            radial-gradient(1.2px 1.2px at 12% 18%, rgb(233 228 212 / 0.55), transparent 70%),
-            radial-gradient(1px 1px at 28% 62%, rgb(233 228 212 / 0.4), transparent 70%),
-            radial-gradient(1.4px 1.4px at 46% 9%, rgb(233 228 212 / 0.5), transparent 70%),
-            radial-gradient(1px 1px at 63% 44%, rgb(233 228 212 / 0.35), transparent 70%),
-            radial-gradient(1.3px 1.3px at 81% 21%, rgb(233 228 212 / 0.55), transparent 70%),
-            radial-gradient(1px 1px at 92% 70%, rgb(233 228 212 / 0.4), transparent 70%),
-            radial-gradient(1px 1px at 7% 88%, rgb(233 228 212 / 0.35), transparent 70%),
-            radial-gradient(50rem 26rem at 50% -12%, rgb(179 32 42 / 0.2), transparent 70%),
-            radial-gradient(34rem 18rem at 100% 100%, rgb(216 180 90 / 0.07), transparent 70%);
+    h1,
+    h2,
+    h3 {
+        text-wrap: balance;
     }
 
     ::selection {
-        background: rgb(216 180 90 / 0.35);
+        background: rgb(242 193 78 / 0.32);
+        color: var(--color-paper);
     }
 
     :focus-visible {
-        outline: 2px solid var(--color-gold);
-        outline-offset: 2px;
+        outline: 2px solid var(--color-lamp);
+        outline-offset: 3px;
+    }
+
+    a {
+        text-underline-offset: 0.2em;
+    }
+
+    input,
+    textarea,
+    select {
+        caret-color: var(--color-lamp);
+    }
+
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--color-contour);
+        border: 3px solid var(--color-sheet);
+        border-radius: 999px;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -86,150 +119,354 @@
     }
 }
 
+@utility tabular {
+    font-variant-numeric: tabular-nums;
+}
+
 @layer components {
-    /* ----- Titres de page ----- */
+    /* ----- Titres : lettrage de carte ----- */
     .page-title {
-        @apply font-display text-2xl font-bold leading-tight tracking-wide sm:text-3xl;
+        @apply font-display text-3xl font-bold uppercase leading-none tracking-wide text-paper sm:text-[2.6rem];
     }
     .section-title {
-        @apply font-display text-base font-semibold text-gold sm:text-lg;
+        @apply font-display text-[0.95rem] font-semibold uppercase tracking-[0.06em] text-label;
+    }
+    .icon {
+        @apply inline-block size-5 shrink-0;
     }
 
-    /* ----- Surfaces ----- */
+    /* ----- Feuille : panneau à double filet, comme le cartouche d'une carte ----- */
     .panel {
-        @apply relative rounded-2xl border border-line bg-linear-to-b from-panel to-panel/85 p-4 shadow-xl shadow-black/30 sm:p-6;
+        @apply relative rounded-md border border-contour bg-sheet p-4 sm:p-5;
+        box-shadow:
+            inset 0 0 0 3px var(--color-sheet),
+            inset 0 0 0 4px var(--color-contour-soft),
+            0 18px 40px -24px rgb(0 0 0 / 0.7);
     }
     .panel-active {
-        @apply border-gold/60 shadow-glow;
+        @apply border-lamp/70;
+        box-shadow:
+            inset 0 0 0 3px var(--color-sheet),
+            inset 0 0 0 4px rgb(242 193 78 / 0.28),
+            0 18px 40px -24px rgb(0 0 0 / 0.7);
     }
 
-    /* ----- Boutons : cibles tactiles d'au moins 44 px sur mobile ----- */
+    /* ----- Boutons : panneaux de signalisation (lettrage étroit, capitales) ----- */
     .btn {
-        @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-panel-2 px-4 py-2 text-sm font-semibold text-moon transition active:scale-[0.98] hover:border-mute hover:bg-line focus:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10;
+        @apply font-display inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[5px] border border-contour bg-sheet-2 px-4 py-2 text-[0.95rem] font-semibold uppercase tracking-[0.04em] text-paper transition duration-150 select-none
+            hover:border-label/70 hover:bg-sheet-3 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-10;
     }
     .btn-primary {
-        @apply border-blood bg-linear-to-b from-blood to-blood-dark text-white shadow-lg shadow-blood/20 hover:border-blood-dark hover:from-blood-dark hover:to-blood-dark;
+        @apply border-lamp bg-lamp text-lamp-ink hover:border-lamp-soft hover:bg-lamp-soft;
+        box-shadow: 0 6px 18px -8px rgb(242 193 78 / 0.55);
     }
     .btn-danger {
-        @apply border-blood/50 bg-transparent text-red-300 hover:border-blood hover:bg-blood/20;
+        @apply border-mark/60 bg-transparent text-mark hover:border-mark hover:bg-mark/12;
+    }
+    .btn-ghost {
+        @apply border-transparent bg-transparent text-label hover:border-contour hover:bg-sheet-2 hover:text-paper;
     }
     .btn-sm {
-        @apply min-h-9 px-3 py-1 text-xs sm:min-h-8;
+        @apply min-h-9 px-3 py-1 text-[0.8rem] sm:min-h-8;
     }
     .btn-block {
         @apply w-full py-3 text-base;
     }
+    .btn .icon {
+        @apply size-[1.15em];
+    }
 
     /* ----- Formulaires ----- */
     .label {
-        @apply mb-1.5 block text-sm font-medium text-moon;
+        @apply mb-1.5 block text-sm font-semibold text-paper;
     }
     .input {
-        @apply min-h-11 w-full rounded-lg border border-line bg-night px-3.5 py-2.5 text-base text-moon placeholder:text-mute/60 focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold sm:min-h-10 sm:text-sm;
+        @apply min-h-11 w-full rounded-[5px] border border-contour bg-ink px-3.5 py-2.5 text-base text-paper placeholder:text-label/55 focus:border-lamp focus:outline-none focus:ring-1 focus:ring-lamp sm:min-h-10 sm:text-sm;
     }
     .error {
-        @apply mt-1.5 text-sm text-red-400;
+        @apply mt-1.5 text-sm text-mark;
     }
     .hint {
-        @apply mt-1.5 text-xs text-mute;
+        @apply mt-1.5 text-xs leading-relaxed text-label;
+    }
+    .check {
+        @apply mt-0.5 size-5 shrink-0 accent-lamp;
+    }
+    .option {
+        @apply flex cursor-pointer items-start gap-3 rounded-[5px] border border-contour bg-sheet-2 p-3 transition hover:border-label/60;
+    }
+    .option:has(input:checked) {
+        @apply border-lamp/70 bg-lamp/8;
     }
 
+    /* ----- Étiquettes ----- */
     .badge {
-        @apply inline-flex items-center gap-1 rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs font-medium text-mute;
+        @apply font-display inline-flex items-center gap-1.5 rounded-[4px] border border-contour bg-sheet-2 px-2 py-0.5 text-[0.78rem] font-semibold uppercase tracking-[0.04em] text-label;
+    }
+    .badge .icon {
+        @apply size-3.5;
+    }
+    .badge-lamp {
+        @apply border-lamp/60 bg-lamp/10 text-lamp;
+    }
+    .badge-mark {
+        @apply border-mark/60 bg-mark/10 text-mark;
+    }
+    .badge-ok {
+        @apply border-ok/50 bg-ok/10 text-ok;
+    }
+
+    /* ----- Messages ----- */
+    .flash {
+        @apply mb-5 flex items-start gap-3 rounded-[5px] border px-4 py-3 text-sm;
+    }
+    .flash-ok {
+        @apply border-ok/40 bg-ok/8 text-paper;
+    }
+    .flash-error {
+        @apply border-mark/50 bg-mark/10 text-paper;
+    }
+
+    /* ----- Numéro de place : pastille de carte ----- */
+    .seat-number {
+        @apply font-display tabular inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full border border-lamp/70 bg-ink px-1.5 text-sm font-bold text-lamp;
+    }
+    .seat-number-sm {
+        @apply h-6 min-w-6 text-xs;
     }
 
     /* ----- Illustrations de rôle ----- */
     .role-icon {
-        @apply inline-block size-6 shrink-0 rounded-full object-cover align-middle drop-shadow-[0_2px_4px_rgb(0_0_0/0.5)];
+        @apply inline-block size-6 shrink-0 rounded-full object-cover align-middle;
     }
 
-    /* ----- Grille des joueurs ----- */
-    .seat-grid {
-        @apply grid grid-cols-3 gap-x-2.5 gap-y-7 pt-3 sm:grid-cols-4 sm:gap-x-4 lg:grid-cols-5;
+    /* ======================================================================
+     * Écran de partie : la légende (à gauche) et la carte du village
+     * ====================================================================== */
+    .game {
+        @apply grid gap-5 lg:grid-cols-[23rem_minmax(0,1fr)] xl:grid-cols-[25rem_minmax(0,1fr)];
     }
-    .seat {
-        @apply relative flex flex-col items-center rounded-xl border border-line bg-linear-to-b from-panel-2 to-panel px-1.5 pb-3 pt-6 text-center transition sm:px-2;
+    .legend {
+        @apply flex min-w-0 flex-col gap-4;
     }
-    .seat-number {
-        @apply absolute -top-3 left-1/2 flex h-7 min-w-7 -translate-x-1/2 items-center justify-center rounded-full border border-gold/60 bg-night px-2 font-display text-sm font-bold text-gold shadow;
+    .cartouche-name {
+        @apply font-display text-[1.9rem] font-bold uppercase leading-[0.95] tracking-wide;
     }
-    .seat-avatar {
-        @apply size-14 rounded-lg border border-line object-cover sm:size-20;
-    }
-    .seat-name {
-        @apply mt-2 w-full truncate text-xs font-semibold sm:text-sm;
-    }
-    .seat-empty {
-        @apply border-dashed bg-none bg-transparent text-mute/60;
-    }
-    .seat-empty .seat-number {
-        @apply border-line text-mute/60;
-    }
-    .seat-me {
-        @apply border-gold/70 ring-1 ring-gold/40;
-    }
-    .seat-dead {
-        @apply opacity-50;
-    }
-    .seat-dead .seat-avatar {
-        @apply grayscale;
+    .phase-line {
+        @apply font-display mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-semibold uppercase tracking-[0.04em];
     }
 
-    /* ----- Choix d'une cible (écran joueur) ----- */
-    .target-card {
-        @apply flex min-h-11 flex-col items-center gap-2 rounded-xl border-2 border-line bg-panel-2 p-3 text-center transition
-            hover:border-mute peer-checked:border-gold peer-checked:bg-gold/15 peer-checked:text-gold peer-checked:ring-2 peer-checked:ring-gold/40
-            peer-focus-visible:ring-2 peer-focus-visible:ring-gold;
+    /* Étapes de la nuit, en séquence numérotée stricte */
+    .steps {
+        @apply mt-3 flex gap-1;
+    }
+    .steps > li {
+        @apply h-1.5 flex-1 rounded-full bg-contour;
+    }
+    .steps > li[data-state='done'] {
+        @apply bg-label/60;
+    }
+    .steps > li[data-state='now'] {
+        @apply bg-lamp;
     }
 
-    /* ----- Création de partie ----- */
-    .role-row {
-        @apply flex items-center gap-3 rounded-xl border border-line bg-panel-2 p-3 transition;
+    /* La carte */
+    .map {
+        --map-ground: #0e1c30;
+        --map-meadow: #13253c;
+        --map-forest: var(--color-forest);
+        --map-forest-edge: var(--color-forest-2);
+        --map-river: var(--color-river);
+        --map-contour: #24405f;
+        --map-road: #31507a;
+        --map-label: #7f9fc4;
+        --lamp-glow: 0.45;
+        @apply relative isolate w-full overflow-hidden rounded-md border border-contour bg-ink;
+        aspect-ratio: 4 / 5;
+        box-shadow:
+            inset 0 0 0 5px var(--color-ink),
+            inset 0 0 0 6px var(--color-contour-soft),
+            0 24px 60px -30px rgb(0 0 0 / 0.8);
+        transition: filter 1.2s var(--ease-out-expo);
     }
-    .role-row[data-active='true'] {
-        @apply border-gold/60 bg-gold/5;
+    @media (min-width: 40rem) {
+        .map {
+            aspect-ratio: 4 / 3;
+        }
     }
-    .stepper {
-        @apply flex shrink-0 items-center overflow-hidden rounded-lg border border-line bg-night;
+    @media (min-width: 64rem) {
+        .map {
+            aspect-ratio: auto;
+            height: max(38rem, calc(100dvh - 9.5rem));
+        }
     }
-    .stepper-btn {
-        @apply flex size-10 items-center justify-center text-lg font-semibold text-moon transition hover:bg-line active:bg-gold/20 disabled:opacity-30 sm:size-9;
+    .map[data-phase='day'],
+    .map[data-phase='vote'],
+    .map[data-phase='tie'],
+    .map[data-phase='hunter'],
+    .map[data-phase='waiting'],
+    .map[data-phase='ended'] {
+        --map-ground: #19304d;
+        --map-meadow: #213b5c;
+        --map-forest: #1f4a38;
+        --map-forest-edge: #2f6a4f;
+        --map-river: #4a86c4;
+        --map-contour: #36577f;
+        --map-road: #48699a;
+        --map-label: #a9c3e0;
+        --lamp-glow: 0.18;
     }
-    .stepper-input {
-        @apply w-10 border-x border-line bg-transparent py-2 text-center text-base font-semibold text-moon focus:outline-none sm:text-sm;
-        appearance: textfield;
-        -moz-appearance: textfield;
+    .map-terrain {
+        @apply absolute inset-0 -z-10 size-full;
     }
-    .stepper-input::-webkit-outer-spin-button,
-    .stepper-input::-webkit-inner-spin-button {
-        appearance: none;
-        margin: 0;
+    .map-terrain * {
+        transition:
+            fill 1.4s var(--ease-out-expo),
+            stroke 1.4s var(--ease-out-expo);
+    }
+    .map-overlay {
+        @apply pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-4;
+    }
+    .map-place {
+        @apply font-display rounded-[4px] bg-ink/55 px-2.5 py-1 text-xl font-bold uppercase tracking-[0.14em] lg:text-[1.7rem];
+        color: var(--map-label);
+    }
+    .map[data-phase='night'] .map-place {
+        @apply text-lamp;
+    }
+    .map-scale {
+        @apply font-display pointer-events-none absolute bottom-4 left-5 flex items-end gap-2 text-xs font-semibold uppercase tracking-[0.06em];
+        color: var(--map-label);
+    }
+    .map-scale > span:first-child {
+        @apply block h-2 w-24 border border-t-0;
+        border-color: var(--map-label);
+        background: linear-gradient(90deg, var(--map-label) 0 25%, transparent 25% 50%, var(--map-label) 50% 75%, transparent 75%);
+        opacity: 0.7;
     }
 
-    /* ----- Carte de rôle (écran joueur) ----- */
+    /* Une maison = un joueur, placée sur la carte */
+    .house {
+        @apply absolute z-10 flex w-[4.75rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center sm:w-32 xl:w-40;
+    }
+    .house-plot {
+        @apply relative flex size-12 items-center justify-center rounded-[6px] border-2 bg-sheet transition duration-300 sm:size-[4.5rem] xl:size-[5.5rem];
+        border-color: var(--color-lamp);
+        box-shadow:
+            0 0 0 4px rgb(11 21 36 / 0.85),
+            0 0 34px 2px rgb(242 193 78 / var(--lamp-glow));
+    }
+    .house-plot img {
+        @apply size-full rounded-[4px] object-cover;
+    }
+    .house-number {
+        @apply font-display tabular absolute -left-3 -top-3 z-10 inline-flex h-7 min-w-7 items-center justify-center rounded-full border border-lamp bg-ink px-1.5 text-sm font-bold text-lamp;
+    }
+    .house-name {
+        @apply font-display mt-2 max-w-full truncate rounded-[3px] bg-ink/75 px-1.5 text-sm font-semibold leading-snug tracking-[0.02em] text-paper sm:text-[0.95rem] xl:text-[1.05rem];
+    }
+    .house-role {
+        @apply font-display mt-1 flex items-center gap-1 rounded-[3px] bg-ink/75 px-1.5 text-xs font-semibold uppercase tracking-[0.04em] text-lamp;
+    }
+    .house-me .house-plot {
+        border-style: double;
+        border-width: 4px;
+    }
+    .house-me .house-name {
+        @apply text-lamp;
+    }
+    .house-dead .house-plot {
+        @apply border-contour bg-ink;
+        box-shadow: 0 0 0 4px rgb(11 21 36 / 0.85);
+    }
+    .house-dead .house-plot img {
+        @apply opacity-30 grayscale;
+    }
+    .house-dead .house-number {
+        @apply border-contour text-label;
+    }
+    .house-dead .house-name {
+        @apply text-label line-through decoration-1;
+    }
+    .house-dead-sign {
+        @apply absolute inset-0 m-auto size-8 text-label;
+    }
+    .house-empty .house-plot {
+        @apply border-dashed border-contour bg-transparent text-label;
+        box-shadow: none;
+    }
+    .house-empty .house-number {
+        @apply border-contour text-label;
+    }
+
+    /* Maison désignable : un clic y trace la marque (cercle au crayon), puis on valide. */
+    .house-pick {
+        @apply cursor-pointer;
+    }
+    .house-pick .house-plot {
+        @apply hover:-translate-y-0.5;
+    }
+    .house-pick:hover .house-name {
+        @apply text-lamp;
+    }
+    .house-mark {
+        @apply pointer-events-none absolute -inset-4 size-[calc(100%+2rem)] text-mark opacity-0 transition duration-300;
+        stroke-dasharray: 260;
+        stroke-dashoffset: 260;
+    }
+    .house-pick:has(input:checked) .house-mark,
+    .house[data-marked] .house-mark {
+        @apply opacity-100;
+        stroke-dashoffset: 0;
+        transition:
+            opacity 0.2s,
+            stroke-dashoffset 0.6s var(--ease-out-expo);
+    }
+    .house-pick:has(input:focus-visible) .house-plot {
+        outline: 2px solid var(--color-lamp);
+        outline-offset: 6px;
+    }
+    /* Marques discrètes des alliés (loups) et des votes : de petits traits, à peine visibles. */
+    .house-ticks {
+        @apply font-display tabular absolute -right-3 -top-3 z-10 flex h-6 min-w-6 items-center justify-center rounded-full border border-mark/70 bg-ink px-1 text-xs font-bold text-mark;
+    }
+
+    /* Note de suspicion (privée) */
+    .seat-note {
+        @apply absolute -bottom-2.5 -right-2.5 z-20 flex size-7 items-center justify-center rounded-full border border-contour bg-ink text-xs font-bold text-label transition hover:border-lamp hover:text-lamp;
+    }
+    .seat-note[data-empty='false'] {
+        @apply border-lamp/60 text-lamp;
+    }
+    .seat-note[data-note='L'] {
+        @apply border-mark/70 text-mark;
+    }
+    .seat-note[data-note='I'] {
+        @apply border-ok/60 text-ok;
+    }
+    .seat-note {
+        font-family: var(--font-display);
+    }
+    .target-note {
+        @apply absolute left-1.5 top-1.5 text-base leading-none;
+    }
+
+    /* Lucioles : la nuit, tout le monde en attrape sur la carte (on ne sait pas qui joue). */
+    .firefly {
+        @apply absolute z-20 size-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full;
+        background: radial-gradient(circle, #fffbe0 0 14%, rgb(249 221 148 / 0.6) 30%, transparent 68%);
+        animation:
+            firefly-glow 1.3s ease-in-out infinite alternate,
+            firefly-drift 2.4s ease-in-out infinite alternate;
+    }
+    .firefly-score {
+        @apply font-display tabular pointer-events-none absolute bottom-4 right-5 flex items-center gap-1.5 text-sm font-semibold uppercase tracking-[0.05em] text-lamp-soft;
+    }
+
+    /* ----- Carte de rôle : la fiche du joueur (cachée par défaut) ----- */
     .role-card {
-        --aura: var(--color-gold);
-        @apply relative isolate overflow-hidden rounded-3xl border border-gold/50 bg-linear-to-b from-panel-2 to-night p-5 text-center shadow-2xl shadow-black/50 sm:p-7;
-    }
-    .role-card::before {
-        content: '';
-        position: absolute;
-        inset: 0.5rem;
-        z-index: -1;
-        border-radius: 1.2rem;
-        border: 1px solid rgb(216 180 90 / 0.25);
-    }
-    .role-card::after {
-        content: '';
-        position: absolute;
-        left: 50%;
-        top: 5.5rem;
-        z-index: -1;
-        width: 18rem;
-        height: 18rem;
-        translate: -50% -50%;
-        border-radius: 9999px;
-        background: radial-gradient(closest-side, color-mix(in srgb, var(--aura) 45%, transparent), transparent);
+        --aura: var(--color-label);
+        @apply flex items-center gap-4 text-left;
     }
     .role-card[data-team='loups'] {
         --aura: var(--color-camp-loups);
@@ -241,44 +478,238 @@
         --aura: var(--color-camp-solo);
     }
     .role-card-image {
-        @apply mx-auto size-36 rounded-full drop-shadow-[0_10px_24px_rgb(0_0_0/0.6)] sm:size-44;
+        @apply size-20 shrink-0 rounded-full;
+        box-shadow: 0 0 0 3px var(--color-ink), 0 0 0 4px color-mix(in srgb, var(--aura) 70%, transparent);
     }
     .team-pill {
-        @apply inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-semibold;
-        border-color: color-mix(in srgb, var(--aura) 70%, transparent);
-        color: color-mix(in srgb, var(--aura) 55%, white);
-        background: color-mix(in srgb, var(--aura) 14%, transparent);
+        @apply font-display inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[0.78rem] font-semibold uppercase tracking-[0.04em];
+        border-color: color-mix(in srgb, var(--aura) 65%, transparent);
+        color: color-mix(in srgb, var(--aura) 70%, white);
+        background: color-mix(in srgb, var(--aura) 12%, transparent);
     }
 
-    /* ----- Maître du jeu : infos secrètes affichables à la demande ----- */
+    /* ----- Consigne en cours (légende) ----- */
+    .prompt-title {
+        @apply font-display text-[1.55rem] font-bold uppercase leading-tight tracking-[0.02em];
+    }
+    .prompt-help {
+        @apply mt-1.5 text-sm leading-relaxed text-label;
+    }
+    .choice {
+        @apply font-display flex min-h-12 items-center gap-2 rounded-[5px] border-2 border-dashed border-contour px-3 py-2 text-base font-semibold text-label;
+    }
+    .choice[data-filled='true'] {
+        @apply border-solid border-mark/70 text-paper;
+    }
+    /* Mode Table : désigner en touchant un nom (cibles d'au moins 3,5rem pour le pouce). */
+    .pick-list {
+        @apply grid gap-2;
+    }
+    .pick-row {
+        @apply relative flex min-h-14 cursor-pointer items-center gap-3 rounded-[5px] border-2 border-contour bg-sheet-2 px-3 py-2 transition
+            hover:border-label/60 has-[input:checked]:border-mark/80 has-[input:checked]:bg-mark/10 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-lamp;
+    }
+    .pick-row-check {
+        @apply size-6 shrink-0 text-mark opacity-0 transition;
+    }
+    .pick-row:has(input:checked) .pick-row-check {
+        @apply opacity-100;
+    }
+    .pick-row .house-ticks.static {
+        position: static;
+    }
+    .pick-card {
+        @apply flex cursor-pointer flex-col items-center gap-1.5 rounded-[5px] border-2 border-contour bg-sheet-2 p-3 text-center transition
+            hover:border-label/60 peer-checked:border-lamp peer-checked:bg-lamp/10 peer-checked:text-lamp peer-focus-visible:ring-2 peer-focus-visible:ring-lamp;
+    }
+
+    /* ----- Journal : le carnet de bord ----- */
+    .log {
+        @apply max-h-80 space-y-px overflow-y-auto text-sm;
+    }
+    .log > li {
+        @apply grid grid-cols-[2.4rem_1fr] gap-2 border-b border-contour-soft py-2 last:border-0;
+    }
+    .log-day {
+        @apply font-display tabular pt-px text-xs font-semibold uppercase text-label;
+    }
+    .log-secret {
+        @apply text-lamp-soft;
+    }
+    .log-mine {
+        @apply text-mark;
+    }
+
+    /* ----- Création de partie ----- */
+    .role-row {
+        @apply flex items-center gap-3 rounded-[5px] border border-contour bg-sheet-2 p-3 transition;
+    }
+    .role-row[data-active='true'] {
+        @apply border-lamp/60 bg-lamp/6;
+    }
+    .role-row[data-disabled='true'] {
+        @apply opacity-40 grayscale;
+    }
+    .stepper {
+        @apply flex shrink-0 items-center overflow-hidden rounded-[5px] border border-contour bg-ink;
+    }
+    .stepper-btn {
+        @apply flex size-10 cursor-pointer items-center justify-center text-label transition hover:bg-sheet-3 hover:text-paper active:bg-lamp/20 disabled:opacity-30 sm:size-9;
+    }
+    .stepper-input {
+        @apply font-display tabular w-10 border-x border-contour bg-transparent py-2 text-center text-base font-bold text-paper focus:outline-none;
+        appearance: textfield;
+        -moz-appearance: textfield;
+    }
+    .stepper-input::-webkit-outer-spin-button,
+    .stepper-input::-webkit-inner-spin-button {
+        appearance: none;
+        margin: 0;
+    }
+
+    /* ----- Infos secrètes affichables à la demande ----- */
     [data-reveal][data-revealed='false'] [data-secret],
     [data-reveal][data-revealed='true'] [data-mask] {
         display: none;
     }
 
+    /* ----- Carte cachée : visible seulement tant que le joueur la maintient appuyée ----- */
+    [data-hold]:not([data-holding]) [data-hold-secret],
+    [data-hold][data-holding] [data-hold-mask] {
+        display: none;
+    }
+    /* La couleur du camp trahirait le rôle : neutre tant que la fiche est cachée. */
+    [data-hold]:not([data-holding]) .role-card {
+        --aura: var(--color-label);
+    }
+    /* Mode Table : bouton à maintenir pour que le maître voie les rôles. */
+    .peek {
+        @apply select-none;
+        touch-action: none;
+        -webkit-touch-callout: none;
+    }
+    .peek[aria-pressed='true'] {
+        @apply border-lamp text-lamp;
+    }
+    [data-hold-trigger] {
+        @apply cursor-pointer select-none;
+        -webkit-touch-callout: none;
+        touch-action: none;
+    }
+    [data-hold][data-holding] .role-card {
+        @apply border-lamp/60;
+    }
+
+    /* ----- Compte à rebours : une échelle graphique qui se vide ----- */
+    .timer {
+        @apply flex items-center gap-4 py-3;
+    }
+    .timer-label {
+        @apply font-display text-[0.8rem] font-semibold uppercase tracking-[0.06em] text-label;
+    }
+    .timer-bar {
+        @apply mt-2 h-2 w-full overflow-hidden rounded-[2px] bg-ink;
+        box-shadow: inset 0 0 0 1px var(--color-contour);
+    }
+    .timer-bar > span {
+        @apply block h-full bg-lamp transition-[width] duration-1000 ease-linear;
+        background-image: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--color-ink) calc(25% - 1px) 25%);
+    }
+    .timer-text {
+        @apply font-display tabular min-w-20 text-right text-[2.1rem] leading-none font-bold text-lamp;
+    }
+    .timer[data-urgent='true'] .timer-text,
+    .timer[data-done='true'] .timer-text {
+        @apply text-mark;
+    }
+    .timer[data-urgent='true'] .timer-bar > span {
+        @apply bg-mark;
+    }
+    .timer[data-done='true'] .timer-text {
+        @apply text-lg;
+    }
+
+    /* ----- Barre de proportion (statistiques) ----- */
+    .bar {
+        @apply h-2 w-full overflow-hidden rounded-[2px] bg-ink;
+        box-shadow: inset 0 0 0 1px var(--color-contour);
+    }
+    .bar > span {
+        @apply block h-full bg-lamp;
+    }
+
     /* ----- Jauge de places (liste des parties) ----- */
     .meter {
-        @apply h-1.5 w-full overflow-hidden rounded-full bg-night;
+        @apply flex gap-1;
     }
     .meter > span {
-        @apply block h-full rounded-full bg-linear-to-r from-gold to-gold-soft;
+        @apply h-2 flex-1 rounded-[2px] bg-contour;
+    }
+    .meter > span[data-on] {
+        @apply bg-lamp;
     }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .role-card::after {
-        animation: aura-pulse 5s ease-in-out infinite;
+    /* La nuit tombe : les lampes s'allument une à une. */
+    .map[data-nightfall][data-phase='night'] .house:not(.house-dead) .house-plot {
+        animation: lamp-on 1.4s var(--ease-out-expo) both;
+        animation-delay: calc(var(--i, 0) * 90ms + 300ms);
     }
+    .reveal-in {
+        animation: rise 0.6s var(--ease-out-expo) both;
+    }
+}
 
-    @keyframes aura-pulse {
-        0%,
-        100% {
-            opacity: 0.75;
-            scale: 1;
-        }
-        50% {
-            opacity: 1;
-            scale: 1.08;
-        }
+@keyframes lamp-on {
+    from {
+        box-shadow:
+            0 0 0 4px rgb(11 21 36 / 0.85),
+            0 0 0 0 rgb(242 193 78 / 0);
+        border-color: var(--color-contour);
+    }
+}
+@keyframes rise {
+    from {
+        opacity: 0;
+        translate: 0 8px;
+    }
+}
+@keyframes firefly-glow {
+    from {
+        opacity: 0.45;
+        scale: 0.8;
+    }
+    to {
+        opacity: 1;
+        scale: 1.12;
+    }
+}
+@keyframes firefly-drift {
+    to {
+        translate: 10px -8px;
+    }
+}
+
+/*
+ * Mode Table, la nuit : l'écran des joueurs devient presque noir et peu lumineux,
+ * identique pour tous, pour qu'aucune lumière dans la pièce ne trahisse qui joue.
+ */
+body:has(.game[data-dim]) {
+    background: #000;
+}
+body:has(.game[data-dim]) > header {
+    opacity: 0.35;
+}
+.game[data-dim] {
+    filter: brightness(0.55) saturate(0.6);
+}
+.game[data-dim] .map {
+    border-color: transparent;
+}
+@media (max-width: 63.99rem) {
+    /* Le joueur qui dort voit d'abord la zone des lucioles. */
+    .game[data-asleep] > aside {
+        order: 2;
     }
 }

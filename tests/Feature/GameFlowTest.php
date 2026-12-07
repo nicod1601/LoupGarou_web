@@ -487,4 +487,135 @@ class GameFlowTest extends TestCase
         $this->assertStringNotContainsString('Voyante', $html);
         $this->assertStringNotContainsString('Ton rôle', $html);
     }
+
+    private function playerHtml(int $number): string
+    {
+        return $this->actingAs($this->p[$number]->user)->getJson(route('games.state', $this->game))->json('html');
+    }
+
+    public function test_master_runs_a_timer_for_the_debate_and_the_vote_that_everyone_sees(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
+
+        $this->asMaster('games.master.night');
+        $this->asMaster('games.master.timer', ['seconds' => 120])->assertSessionHas('error'); // pas la nuit
+        $this->asMaster('games.master.next');
+        $this->asMaster('games.master.next');
+        $this->assertSame('day', $this->fresh()->phase);
+
+        $this->actingAs($this->p[3]->user)->post(route('games.master.timer', $this->game), ['seconds' => 120])->assertForbidden();
+        $this->asMaster('games.master.timer', ['seconds' => 7])->assertSessionHas('error'); // durée non proposée
+        $this->asMaster('games.master.timer', ['seconds' => 120])->assertSessionMissing('error');
+        $this->assertStringContainsString('Temps de débat', $this->playerHtml(3));
+
+        // Le minuteur du débat s'efface à l'ouverture du vote ; le maître peut en lancer un pour le vote.
+        $this->asMaster('games.master.vote');
+        $this->assertStringNotContainsString('data-timer', $this->playerHtml(3));
+        $this->asMaster('games.master.timer', ['seconds' => 60]);
+        $this->assertStringContainsString('Temps pour voter', $this->playerHtml(3));
+
+        $this->asMaster('games.master.timer', ['seconds' => 0]);
+        $this->assertStringNotContainsString('data-timer', $this->playerHtml(3));
+    }
+
+    public function test_ended_game_reveals_everything_and_can_be_relaunched_with_the_same_players(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
+        $this->game->forceFill(['ghost_mode' => true])->save();
+
+        $this->asMaster('games.relaunch')->assertSessionHas('error'); // pas encore terminée
+
+        $this->asMaster('games.master.night');
+        $this->play(2, ['target' => $this->p[1]->id]);
+        $this->asMaster('games.master.next');
+        $this->play(1, ['target' => $this->p[3]->id]);
+        $this->asMaster('games.master.next');
+        $this->asMaster('games.master.vote');
+        $this->play(2, ['target' => $this->p[1]->id]);
+        $this->play(4, ['target' => $this->p[1]->id]);
+
+        // Tant que la partie tourne, les secrets du maître restent cachés aux joueurs.
+        $this->assertStringNotContainsString('Les loups dévorent', $this->playerHtml(4));
+
+        $this->asMaster('games.master.close');
+        $this->assertSame('village', $this->fresh()->winner);
+
+        $html = $this->playerHtml(4);
+        $this->assertStringContainsString('Récap de la partie', $html);
+        $this->assertStringContainsString('Les loups dévorent', $html);
+        $this->assertStringContainsString('n°4 '.e($this->p[4]->user->pseudo).' → n°1 '.e($this->p[1]->user->pseudo), $html);
+
+        $this->actingAs($this->p[2]->user)->post(route('games.relaunch', $this->game))->assertForbidden();
+
+        $this->asMaster('games.relaunch');
+        $next = Game::whereKeyNot($this->game->id)->sole();
+        $this->assertSame($next->id, $this->fresh()->next_game_id);
+        $this->assertTrue($next->isWaiting());
+        $this->assertTrue($next->ghost_mode);
+        $this->assertSame($this->master->id, $next->master_id);
+        $this->assertEquals(
+            collect($this->p)->map(fn (GamePlayer $p) => $p->user_id)->all(),
+            $next->players->pluck('user_id', 'number')->all(),
+        );
+        $this->assertEquals(
+            ['loup_garou' => 1, 'villageois' => 2, 'voyante' => 1],
+            $next->roles->pluck('count', 'role')->sortKeys()->all(),
+        );
+
+        // Un second clic renvoie vers la même nouvelle partie, et l'ancienne y redirige les joueurs.
+        $this->asMaster('games.relaunch')->assertRedirect(route('games.show', $next));
+        $this->assertDatabaseCount('games', 2);
+        $this->assertStringContainsString('data-next-game="'.route('games.show', $next).'"', $this->playerHtml(4));
+    }
+
+    public function test_dead_players_see_every_secret_only_in_ghost_mode(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'cupidon', 'villageois', 'villageois']);
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[4]->id]);
+
+        $html = $this->playerHtml(4);
+        $this->assertStringNotContainsString('Mode fantôme', $html);
+        $this->assertStringNotContainsString('Cupidon', $html);
+
+        $this->game->forceFill(['ghost_mode' => true])->save();
+
+        $html = $this->playerHtml(4);
+        $this->assertStringContainsString('Mode fantôme', $html);
+        $this->assertStringContainsString('Cupidon', $html);
+        $this->assertStringContainsString('Le maître du jeu élimine', $html); // journal secret
+
+        // Les vivants ne voient toujours rien.
+        $html = $this->playerHtml(5);
+        $this->assertStringNotContainsString('Mode fantôme', $html);
+        $this->assertStringNotContainsString('Cupidon', $html);
+    }
+
+    public function test_player_is_alerted_only_when_an_action_waits_for_them(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
+        $this->assertStringNotContainsString('data-attention', $this->playerHtml(2));
+
+        $this->asMaster('games.master.night'); // la voyante est réveillée
+        $this->assertStringContainsString('data-attention-night="1"', $this->playerHtml(2));
+        $this->assertStringNotContainsString('data-attention', $this->playerHtml(3));
+
+        $this->play(2, ['target' => $this->p[1]->id]);
+        $this->assertStringNotContainsString('data-attention', $this->playerHtml(2));
+    }
+
+    public function test_living_players_get_a_hidden_card_and_private_notes(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
+
+        $html = $this->playerHtml(3);
+        $this->assertStringContainsString('data-hold-trigger', $html);
+        $this->assertStringContainsString('data-note-for="'.$this->p[1]->id.'"', $html);
+        $this->assertStringNotContainsString('data-note-for="'.$this->p[3]->id.'"', $html); // pas de note sur soi
+
+        // Un mort n'a plus de carte à cacher ni de notes à prendre.
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[3]->id]);
+        $html = $this->playerHtml(3);
+        $this->assertStringNotContainsString('data-hold-trigger', $html);
+        $this->assertStringNotContainsString('data-note-for', $html);
+    }
 }

@@ -253,4 +253,15 @@ class GameTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())->delete(route('games.destroy', $game))->assertRedirect();
         $this->assertDatabaseCount('games', 0);
     }
+
+    public function test_ghost_mode_is_chosen_when_creating_a_game(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post(route('games.store'), $this->payload($user, ['name' => 'Avec fantômes', 'ghost_mode' => '1']));
+        $this->actingAs($user)->post(route('games.store'), $this->payload($user, ['name' => 'Sans fantômes']));
+
+        $this->assertTrue(Game::where('name', 'Avec fantômes')->sole()->ghost_mode);
+        $this->assertFalse(Game::where('name', 'Sans fantômes')->sole()->ghost_mode);
+    }
 }

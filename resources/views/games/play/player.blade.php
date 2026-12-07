@@ -1,80 +1,63 @@
-{{-- Écran d'un joueur : son profil (rôle + explication), puis son choix quand c'est son tour. --}}
-@php $prompt = $player['prompt']; $role = $rolesConfig[$me->role] ?? []; $teamKey = $role['team'] ?? 'village'; @endphp
+{{-- Légende d'un joueur : sa fiche (cachée), ses infos secrètes, puis ce qu'il doit faire maintenant. --}}
+@php $prompt = $player['prompt']; $role = $rolesConfig[$me->role] ?? []; $teamKey = $role['team'] ?? 'village'; $hide = $player['hideRole']; @endphp
 
-<div class="mx-auto max-w-xl space-y-5">
-    {{-- Profil --}}
-    <section class="role-card" data-team="{{ $teamKey }}" @if (! $me->is_alive) style="filter: grayscale(.7); opacity: .8" @endif>
-        <div class="flex items-center justify-center gap-3">
-            <img src="{{ $me->user->avatar_url }}" alt="" class="h-12 w-12 rounded-full border border-line object-cover">
-            <div class="text-left">
-                <p class="font-semibold">{{ $me->user->pseudo }}</p>
-                <p class="text-xs text-mute">Joueur n°{{ $me->number }} ·
-                    @if ($me->is_alive) <span class="text-emerald-300">en vie</span> @else <span class="text-red-300">éliminé</span> @endif
-                </p>
+@if ($player['attention'])
+    {{-- Une action attend ce joueur : resources/js/app.js le prévient (vibration le jour, titre de l'onglet). --}}
+    <span hidden data-attention="{{ $player['attention']['key'] }}" data-attention-night="{{ $player['attention']['night'] ? '1' : '0' }}"></span>
+@endif
+
+{{-- Fiche et infos secrètes : cachées tant que le joueur ne maintient pas la fiche appuyée. --}}
+{{-- flex + gap (et non space-y) : un bloc secret masqué ne laisse aucune marge, les fiches ont toutes la même taille. --}}
+<div class="flex flex-col gap-4" @if ($hide) data-hold @endif>
+    <section class="panel role-card" data-team="{{ $teamKey }}" @if (! $me->is_alive) style="filter: grayscale(.7)" @endif
+             @if ($hide) data-hold-trigger tabindex="0" role="button" aria-label="Maintenir appuyé pour voir ton rôle" @endif>
+        @if ($hide)
+            <x-role-icon role="inconnu" class="role-card-image" data-hold-mask />
+            <div class="min-w-0 flex-1" data-hold-mask>
+                <p class="font-display text-xl font-bold uppercase leading-tight text-lamp">Maintiens pour voir ton rôle</p>
+                <p class="mt-1 text-xs leading-relaxed text-label">Garde le clic enfoncé sur cette fiche : elle se cache dès que tu relâches.</p>
             </div>
-        </div>
+        @endif
 
-        <x-role-icon :role="$me->role" class="role-card-image mt-5" />
-        <p class="mt-3 text-sm text-mute">Ton rôle</p>
-        <h2 class="font-display text-3xl font-bold text-gold sm:text-4xl">{{ $me->role_label }}</h2>
-        @if ($player['team'])
-            <p class="mt-2"><span class="team-pill">{{ $player['team'] }}</span></p>
-        @endif
-        <p class="mx-auto mt-3 max-w-sm text-sm leading-relaxed">{{ $role['description'] ?? '' }}</p>
-        @if ($player['manual'])
-            <p class="mx-auto mt-3 max-w-sm rounded-lg border border-line bg-panel-2 px-3 py-2 text-xs text-mute">
-                Ce rôle est géré à la voix : le maître du jeu te dira quand et comment l'utiliser.
-            </p>
-        @endif
+        <x-role-icon :role="$me->role" class="role-card-image" :data-hold-secret="$hide" />
+        <div class="min-w-0 flex-1" @if ($hide) data-hold-secret @endif>
+            <p class="text-xs text-label">Ton rôle · maison n°{{ $me->number }} · {{ $me->is_alive ? 'en vie' : 'éliminé' }}</p>
+            <h2 class="font-display text-[1.7rem] font-bold uppercase leading-none">{{ $me->role_label }}</h2>
+            @foreach ($player['status'] as $status)
+                <p class="mt-1 text-xs font-semibold text-lamp">{{ $status }}</p>
+            @endforeach
+            @if ($player['team'])
+                <p class="mt-2"><span class="team-pill">{{ $player['team'] }}</span></p>
+            @endif
+            <p class="mt-2 text-sm leading-relaxed text-label">{{ $role['description'] ?? '' }}</p>
+            @if ($player['manual'])
+                <p class="mt-2 text-xs text-label">Ce rôle se joue à la voix : le maître du jeu te dira quand et comment l'utiliser.</p>
+            @endif
+        </div>
     </section>
 
-    {{-- Infos secrètes --}}
     @if (count($player['info']))
-        <section class="panel space-y-2 border-gold/30 text-sm">
+        <section class="panel space-y-2.5 text-sm" @if ($hide) data-hold-secret @endif>
             @foreach ($player['info'] as $line)
                 <p class="flex items-start gap-2.5">
                     @if (isset($line['role']))
                         <x-role-icon :role="$line['role']" class="mt-0.5 size-7" />
                     @else
-                        <span class="inline-flex size-7 shrink-0 items-center justify-center">{{ $line['icon'] ?? '' }}</span>
+                        <x-icon :name="$line['icon'] ?? 'info'" class="mt-1 size-5 text-label" />
                     @endif
                     <span class="min-w-0 flex-1 pt-0.5">{{ $line['text'] }}</span>
                 </p>
             @endforeach
         </section>
     @endif
-
-    {{-- À toi de jouer --}}
-    @include('games.play._prompt', ['prompt' => $prompt])
-
-    {{-- Annonces du village --}}
-    <details class="panel" @if (in_array($prompt['type'], ['wait', 'dead', 'ended'])) open @endif>
-        <summary class="section-title cursor-pointer py-1">Annonces du village</summary>
-        @if ($events->isEmpty())
-            <p class="mt-3 text-sm text-mute">Rien pour l'instant.</p>
-        @else
-            <ul class="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1 text-sm">
-                @foreach ($events as $event)
-                    <li @class([
-                        'rounded-lg border px-3 py-2',
-                        'border-line bg-panel-2' => $event->visibility === 'public',
-                        'border-blood/40 bg-blood/10 text-red-200' => $event->visibility === 'player',
-                    ])>
-                        @if ($event->day_number > 0)<span class="mr-1 text-xs text-mute">J{{ $event->day_number }}</span>@endif
-                        {{ $event->message }}
-                    </li>
-                @endforeach
-            </ul>
-        @endif
-    </details>
-
-    {{-- Les joueurs --}}
-    <details class="panel">
-        <summary class="section-title cursor-pointer py-1">Les joueurs</summary>
-        <div class="seat-grid">
-            @foreach ($seats as $seat)
-                @include('games._seat', ['seat' => $seat, 'showRole' => $game->isEnded()])
-            @endforeach
-        </div>
-    </details>
 </div>
+
+{{-- Ce que je dois faire maintenant --}}
+@include('games.play._prompt', ['prompt' => $prompt])
+
+@if ($player['notes'] && ! $game->table_mode)
+    <p class="flex items-start gap-2 px-1 text-xs leading-relaxed text-label">
+        <x-icon name="pencil" class="mt-px size-4" />
+        Le crayon sur une maison note tes soupçons (loup, innocent, doute). Ces notes restent sur cet ordinateur.
+    </p>
+@endif
