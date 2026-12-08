@@ -71,6 +71,20 @@ class GameFlowTest extends TestCase
         return $this->p[$number]->fresh()->is_alive;
     }
 
+    public function test_a_role_eliminated_during_the_night_is_not_called(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'sorciere', 'villageois', 'villageois']);
+        $this->asMaster('games.master.night');
+        $this->assertSame('voyante', $this->step());
+
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[3]->id]);
+        $this->asMaster('games.master.next');
+        $this->assertSame('loups', $this->step());
+        $this->asMaster('games.master.next');
+
+        $this->assertSame('day', $this->fresh()->phase);
+    }
+
     public function test_starting_a_game_puts_the_master_in_charge(): void
     {
         $master = User::factory()->create();

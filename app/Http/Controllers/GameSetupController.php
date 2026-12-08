@@ -6,6 +6,7 @@ use App\Http\Requests\UpdateCompositionRequest;
 use App\Http\Requests\UpdateGamePlayerRequest;
 use App\Models\Game;
 use App\Models\GamePlayer;
+use App\Services\AvatarOptimizer;
 use App\Services\Composition;
 use App\Services\GameLauncher;
 use Illuminate\Contracts\View\View;
@@ -103,14 +104,14 @@ class GameSetupController extends Controller
         ]);
     }
 
-    public function updatePlayer(UpdateGamePlayerRequest $request, Game $game, GamePlayer $player): RedirectResponse
+    public function updatePlayer(UpdateGamePlayerRequest $request, Game $game, GamePlayer $player, AvatarOptimizer $avatars): RedirectResponse
     {
         $pseudo = $request->string('pseudo')->trim()->toString();
         $player->pseudo = $pseudo === '' || $pseudo === $player->user->pseudo ? null : $pseudo;
 
         $previous = $player->avatar;
         if ($request->hasFile('avatar')) {
-            $player->avatar = $request->file('avatar')->store('game-avatars', 'public');
+            $player->avatar = $avatars->store($request->file('avatar'), 'game-avatars');
         } elseif ($request->boolean('reset_avatar')) {
             $player->avatar = null;
         }

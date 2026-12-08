@@ -16,7 +16,7 @@
                 <span data-secret><x-role-icon :role="$p->role" class="size-9" /></span>
                 <span data-mask><x-role-icon role="inconnu" class="size-9 opacity-50 grayscale" /></span>
                 <div class="min-w-0 flex-1">
-                    <p @class(['truncate text-sm font-semibold', 'line-through' => ! $p->is_alive])>{{ $p->display_name }}</p>
+                    <p @class(['truncate text-sm font-semibold', 'line-through' => ! $p->is_alive])>{{ $p->display_name }}@if ($p->id === $mayorId) <span class="badge badge-lamp ml-1"><x-icon name="trophy" />Maire</span>@endif</p>
                     <p data-secret class="text-xs text-lamp">{{ $p->role_label }}
                         @foreach ($row['tags'] as $tag)
                             <span class="ml-1 inline-flex items-center gap-1 align-middle text-label"><x-role-icon :role="$tag['role']" class="size-4" />{{ $tag['label'] }}</span>

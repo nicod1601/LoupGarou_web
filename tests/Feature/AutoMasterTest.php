@@ -176,16 +176,14 @@ class AutoMasterTest extends TestCase
         $this->assertSame('loups', $this->step());
     }
 
-    public function test_a_step_whose_role_is_dead_still_lasts_a_while(): void
+    public function test_a_dead_role_is_not_called_at_night(): void
     {
         $this->startAutoGame(['loup_garou', 'voyante', 'villageois', 'villageois', 'villageois']);
         $this->p[2]->update(['is_alive' => false]);
         $this->toFirstNight();
 
-        $this->assertSame('voyante', $this->step());
-        $this->travel(6)->seconds();
-        $this->poll();
         $this->assertSame('loups', $this->step());
+        $this->assertSame(['loups'], $this->game()->state['steps']);
     }
 
     public function test_an_optional_step_can_be_passed(): void

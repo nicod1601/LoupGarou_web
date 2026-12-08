@@ -3,7 +3,7 @@
 @php
     $text = $event->message;
     $icon = null;
-    foreach (['🌙' => 'moon', '☀' => 'sun', '🗳' => 'ballot', '🏆' => 'trophy', '☠' => 'grave', '💔' => 'grave', '🏹' => 'bow', '✨' => 'replay', '🐦' => 'eye', '🐻' => 'warning', '👴' => 'warning', '🤪' => 'info'] as $emoji => $name) {
+    foreach (['🌙' => 'moon', '☀' => 'sun', '🗳' => 'ballot', '🎖' => 'trophy', '🏆' => 'trophy', '☠' => 'grave', '💔' => 'grave', '🏹' => 'bow', '✨' => 'replay', '🐦' => 'eye', '🐻' => 'warning', '👴' => 'warning', '🤪' => 'info'] as $emoji => $name) {
         if (str_starts_with($text, $emoji)) {
             $icon = $name;
             break;

@@ -10,8 +10,11 @@ if ! grep -q '^APP_KEY=.' .env; then
     php artisan key:generate --force --no-interaction
 fi
 
-chown -R www-data:www-data storage bootstrap/cache
-
 php artisan migrate --force --no-interaction
+
+# Réduit les photos envoyées avant la conversion automatique (sans effet ensuite).
+php artisan avatars:optimize --no-interaction || echo "Photo optimisation failed, continuing." >&2
+
+chown -R www-data:www-data storage bootstrap/cache
 
 exec "$@"

@@ -15,6 +15,9 @@ if exist "public\storage\" (
 )
 echo.
 
+php artisan avatars:optimize --no-interaction
+echo.
+
 echo [2/3] Ouverture du site sur internet via Tailscale Funnel...
 tailscale funnel --bg 8000
 echo.

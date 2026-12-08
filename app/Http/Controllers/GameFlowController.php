@@ -46,7 +46,7 @@ class GameFlowController extends Controller
                 return $this->auto->submitDuel($game, $me, $request->string('rps')->toString());
             }
 
-            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'card', 'pass']));
+            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'card', 'pass', 'candidate']));
         });
 
         // Pas de bandeau de succès : la consigne confirme déjà le choix, et un bandeau allumé la nuit
@@ -71,6 +71,24 @@ class GameFlowController extends Controller
         $id = $request->filled('player_id') ? $request->integer('player_id') : null;
 
         return $this->master($request, $game, fn (Game $g) => $this->engine->forceVictim($g, $id), 'Victime imposée aux loups.');
+    }
+
+    public function openElection(Request $request, Game $game): RedirectResponse
+    {
+        return $this->master($request, $game, fn (Game $g) => $this->engine->openElection($g));
+    }
+
+    public function openMayorVote(Request $request, Game $game): RedirectResponse
+    {
+        return $this->master($request, $game, fn (Game $g) => $this->engine->openMayorVote($g));
+    }
+
+    /** Le maître valide l'élection (et désigne le maire en cas d'égalité). */
+    public function closeMayorVote(Request $request, Game $game): RedirectResponse
+    {
+        $id = $request->filled('player_id') ? $request->integer('player_id') : null;
+
+        return $this->master($request, $game, fn (Game $g) => $this->engine->closeMayorVote($g, $id));
     }
 
     public function openVote(Request $request, Game $game): RedirectResponse

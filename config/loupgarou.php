@@ -25,6 +25,8 @@ return [
         'step_timeout' => 45,   // temps maximum pour jouer son rôle la nuit
         'fake_step' => [8, 20],
         'debate' => 180,
+        'election' => 45,       // se présenter à la mairie (jour 2)
+        'mayor_vote' => 60,     // élire le maire parmi les candidats
         'vote' => 60,
         'vote_grace' => 5,      // délai après le dernier vote avant la clôture
         'hunter' => 30,

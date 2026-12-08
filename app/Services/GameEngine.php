@@ -26,6 +26,10 @@ class GameEngine
 
     public const PHASE_DAY = 'day';
 
+    public const PHASE_ELECTION = 'election'; // à partir du jour 2 : qui se présente à la mairie ?
+
+    public const PHASE_MAYOR_VOTE = 'mayor';  // le village élit son maire parmi les candidats
+
     public const PHASE_VOTE = 'vote';
 
     public const PHASE_TIE = 'tie';       // égalité au vote : le maître tranche
@@ -67,6 +71,9 @@ class GameEngine
             'powers_lost' => false,
             'wolf_died' => false,
             'fox_lost' => false,
+            'mayor' => null,
+            'mayor_done' => false,
+            'mayor_candidates' => [],
             // Comédien : les cartes posées au départ, et celles qu'il n'a pas encore jouées.
             'comedian_deck' => $deck = $this->drawComedianCards($game),
             'comedian_cards' => $deck,
@@ -119,7 +126,7 @@ class GameEngine
         $this->log($game, "🌙 Nuit {$game->day_number} : le village s'endort.");
         $this->log($game, "Nuit {$game->day_number} : ".count($steps).' étape(s) à jouer.', GameEvent::MASTER);
 
-        // On saute les étapes qui n'ont aucun sens (ex. amoureux sans Cupidon actif).
+        // On saute les étapes qui n'ont aucun sens (ex. amoureux sans Cupidon actif, rôle mort).
         $index = $this->firstUsefulStep($game, 0);
         if ($index === null) {
             $this->resolveNight($game);
@@ -189,11 +196,141 @@ class GameEngine
             return "Le vote s'ouvre après la discussion du jour.";
         }
 
+        if ($this->electionDue($game)) {
+            return "Il faut d'abord élire le maire.";
+        }
+
         $game->phase = self::PHASE_VOTE;
         $this->log($game, '🗳️ Le vote du village est ouvert : désignez qui doit être éliminé.');
         $game->save();
 
         return null;
+    }
+
+    /** L'élection du maire a lieu une fois par partie, au jour 2, avant le vote d'élimination. */
+    public function electionDue(Game $game): bool
+    {
+        return $game->phase === self::PHASE_DAY && $game->day_number >= 2 && ! $this->get($game, 'mayor_done', false);
+    }
+
+    public function openElection(Game $game): ?string
+    {
+        if (! $this->electionDue($game)) {
+            return "Ce n'est pas le moment d'élire le maire.";
+        }
+
+        $this->set($game, 'mayor_candidates', []);
+        $game->phase = self::PHASE_ELECTION;
+        $this->log($game, '🎖️ Élection du maire : qui se présente ?');
+        $game->save();
+
+        return null;
+    }
+
+    /** Les candidatures sont closes : le village vote. Sans candidat, la partie continue sans maire. */
+    public function openMayorVote(Game $game): ?string
+    {
+        if ($game->phase !== self::PHASE_ELECTION) {
+            return "Il n'y a pas de candidatures à clore.";
+        }
+
+        $candidates = $this->candidates($game);
+        if ($candidates->isEmpty()) {
+            $this->endElection($game, null, "Personne ne se présente : le village n'aura pas de maire.");
+        } else {
+            $names = $candidates->map(fn (GamePlayer $p) => $this->label($game, $p->id))->implode(', ');
+            $game->phase = self::PHASE_MAYOR_VOTE;
+            $this->log($game, "🗳️ Candidats à la mairie : $names. Votez pour votre maire.");
+        }
+
+        $game->save();
+
+        return null;
+    }
+
+    /**
+     * Le maître valide l'élection. Sans choix, le candidat en tête est élu ;
+     * en cas d'égalité (ou sans aucun vote), le maître désigne l'un des candidats en tête.
+     */
+    public function closeMayorVote(Game $game, ?int $playerId = null): ?string
+    {
+        if ($game->phase !== self::PHASE_MAYOR_VOTE) {
+            return "Le vote pour le maire n'est pas ouvert.";
+        }
+
+        $leaders = $this->mayorLeaders($game);
+        if ($leaders->isEmpty()) {
+            $this->endElection($game, null, "Il n'y a plus de candidat : le village n'aura pas de maire.");
+            $game->save();
+
+            return null;
+        }
+
+        if ($playerId === null && $leaders->count() > 1) {
+            return 'Égalité : désigne le maire parmi les candidats en tête.';
+        }
+        $playerId ??= $leaders->first();
+        if (! $leaders->contains($playerId)) {
+            return "Ce joueur n'est pas en tête de l'élection.";
+        }
+
+        $tally = $this->mayorTally($game);
+        if ($tally->isNotEmpty()) {
+            $summary = $tally->map(fn (int $votes, int $id) => $this->label($game, $id)." ($votes)")->implode(', ');
+            $this->log($game, "Résultat de l'élection : $summary.");
+        }
+        $this->endElection($game, $playerId, "🎖️ {$this->label($game, $playerId)} est élu maire : sa voix compte double au vote du village.");
+        $game->save();
+
+        return null;
+    }
+
+    private function endElection(Game $game, ?int $mayorId, string $announcement): void
+    {
+        $this->set($game, ['mayor' => $mayorId, 'mayor_done' => true, 'mayor_candidates' => []]);
+        $game->phase = self::PHASE_DAY;
+        $this->log($game, $announcement);
+    }
+
+    /** Le maire, tant qu'il est en vie. */
+    public function mayor(Game $game): ?GamePlayer
+    {
+        $mayor = $game->players->firstWhere('id', $this->get($game, 'mayor'));
+
+        return $mayor?->is_alive ? $mayor : null;
+    }
+
+    /** @return Collection<int, GamePlayer> les candidats encore en vie */
+    public function candidates(Game $game): Collection
+    {
+        $ids = $this->get($game, 'mayor_candidates', []);
+
+        return $game->players->filter(fn (GamePlayer $p) => $p->is_alive && in_array($p->id, $ids, true))->values();
+    }
+
+    /** @return Collection<int, int> candidat => voix, du plus voté au moins voté */
+    public function mayorTally(Game $game): Collection
+    {
+        $voters = $game->players->filter(fn (GamePlayer $p) => $this->canVote($p))->pluck('id');
+        $candidates = $this->candidates($game)->pluck('id');
+
+        return $this->actionsOf($game, 'maire')
+            ->filter(fn (GameAction $a) => $voters->contains($a->game_player_id) && $candidates->contains($a->target_id))
+            ->countBy('target_id')
+            ->sortDesc();
+    }
+
+    /** @return Collection<int, int> les candidats en tête (tous si personne n'a voté) */
+    public function mayorLeaders(Game $game): Collection
+    {
+        $tally = $this->mayorTally($game);
+        if ($tally->isEmpty()) {
+            return $this->candidates($game)->pluck('id');
+        }
+
+        $top = $tally->max();
+
+        return $tally->filter(fn (int $votes) => $votes === $top)->keys();
     }
 
     public function closeVote(Game $game): ?string
@@ -394,6 +531,8 @@ class GameEngine
 
         $error = match ($game->phase) {
             self::PHASE_NIGHT => $this->submitNight($game, $me, $input),
+            self::PHASE_ELECTION => $this->submitCandidacy($game, $me, $input),
+            self::PHASE_MAYOR_VOTE => $this->submitMayorVote($game, $me, $input),
             self::PHASE_VOTE => $this->submitVote($game, $me, $input),
             self::PHASE_HUNTER => $this->submitHunter($game, $me, $input),
             default => "Ce n'est pas le moment de jouer.",
@@ -524,6 +663,39 @@ class GameEngine
         return null;
     }
 
+    /** Se présenter à la mairie, ou retirer sa candidature. */
+    private function submitCandidacy(Game $game, GamePlayer $me, array $in): ?string
+    {
+        if (! $me->is_alive) {
+            return 'Tu ne peux pas te présenter.';
+        }
+        if (! in_array($in['candidate'] ?? null, ['0', '1'], true)) {
+            return 'Choix invalide.';
+        }
+
+        $others = array_values(array_diff($this->get($game, 'mayor_candidates', []), [$me->id]));
+        $this->set($game, 'mayor_candidates', $in['candidate'] === '1' ? [...$others, $me->id] : $others);
+
+        return null;
+    }
+
+    private function submitMayorVote(Game $game, GamePlayer $me, array $in): ?string
+    {
+        if (! $this->canVote($me)) {
+            return 'Tu ne peux pas voter.';
+        }
+
+        // On peut voter pour soi-même quand on est candidat.
+        $target = $this->candidates($game)->firstWhere('id', (int) ($in['target'] ?? 0));
+        if (! $target) {
+            return 'Ce joueur ne se présente pas.';
+        }
+
+        $this->saveAction($game, $me, 'maire', ['target_id' => $target->id, 'target2_id' => null, 'data' => null]);
+
+        return null;
+    }
+
     private function submitHunter(Game $game, GamePlayer $me, array $in): ?string
     {
         $hunterId = $this->pendingHunter($game)?->id;
@@ -579,6 +751,11 @@ class GameEngine
             if ($needs !== null && ! $present->has($needs) && ! in_array($needs, $borrowable, true)) {
                 continue;
             }
+            // Un rôle mort n'est plus appelé. Les amoureux sont désignés pendant la nuit :
+            // leur étape est vérifiée au moment d'y arriver (voir firstUsefulStep).
+            if ($def['actors'] !== 'lovers' && ! $this->hasLivingActor($game, $key)) {
+                continue;
+            }
 
             $steps[] = $key;
         }
@@ -591,8 +768,9 @@ class GameEngine
         $steps = $this->get($game, 'steps', []);
 
         for ($i = $from; $i < count($steps); $i++) {
-            // Les amoureux ne se réveillent que si Cupidon en a désigné.
-            if ($steps[$i] === 'amoureux' && empty($this->get($game, 'lovers', []))) {
+            // Les amoureux ne se réveillent que si Cupidon en a désigné, et un rôle mort
+            // entre-temps (éliminé par le maître du jeu pendant la nuit) n'est pas appelé.
+            if (! $this->hasLivingActor($game, $steps[$i])) {
                 continue;
             }
 
@@ -600,6 +778,20 @@ class GameEngine
         }
 
         return null;
+    }
+
+    /** Reste-t-il quelqu'un de vivant à réveiller pour cette étape ? */
+    private function hasLivingActor(Game $game, string $step): bool
+    {
+        $actors = config("loupgarou.night_steps.$step.actors");
+
+        if ($this->stepActors($game, $step)->contains(fn (GamePlayer $p) => $p->is_alive)) {
+            return true;
+        }
+
+        // Une carte du comédien est appelée tant qu'il vit, qu'il la joue ou non.
+        return in_array($actors, $this->get($game, 'comedian_deck', []), true)
+            && $game->players->contains(fn (GamePlayer $p) => $p->is_alive && $p->role === 'comedien');
     }
 
     public function currentStep(Game $game): ?string
@@ -619,7 +811,7 @@ class GameEngine
         return $index === null ? null : $this->get($game, 'steps')[$index];
     }
 
-    /** Joueurs concernés par une étape, vivants ou non (le maître joue le jeu même si le rôle est mort). */
+    /** Joueurs concernés par une étape, vivants ou non (l'un des deux amoureux peut être mort, par exemple). */
     public function stepActors(Game $game, string $step): Collection
     {
         $actors = config("loupgarou.night_steps.$step.actors");
@@ -1042,6 +1234,10 @@ class GameEngine
             $this->set($game, 'wolf_died', true);
         }
 
+        if ($player->id === $this->get($game, 'mayor')) {
+            $this->log($game, "Le maire est mort : le village n'a plus de maire.");
+        }
+
         if ($player->role === 'chasseur' && ! $this->get($game, 'powers_lost', false)) {
             $this->set($game, 'pending_hunters', array_merge($this->get($game, 'pending_hunters', []), [$player->id]));
         }
@@ -1202,14 +1398,17 @@ class GameEngine
         return $p->is_alive && ! $p->flag('no_vote');
     }
 
-    /** @return Collection<int, int> joueur => voix (corbeau comprise), du plus voté au moins voté */
+    /** @return Collection<int, int> joueur => voix (maire et corbeau compris), du plus voté au moins voté */
     public function voteTally(Game $game): Collection
     {
         $voters = $game->players->filter(fn (GamePlayer $p) => $this->canVote($p))->pluck('id');
 
+        $mayorId = $this->mayor($game)?->id;
+
         $tally = $this->actionsOf($game, 'vote')
             ->filter(fn (GameAction $a) => $voters->contains($a->game_player_id) && $a->target_id)
-            ->countBy('target_id');
+            ->groupBy('target_id')
+            ->map(fn (Collection $votes) => $votes->sum(fn (GameAction $a) => $a->game_player_id === $mayorId ? 2 : 1));
 
         $raven = $this->get($game, 'raven_target');
         if ($raven && $game->players->firstWhere('id', $raven)?->is_alive) {

@@ -15,7 +15,7 @@ class UpdateProfileRequest extends FormRequest
                 'required', 'string', 'min:3', 'max:20', 'regex:/^[\pL\pN_\- ]+$/u',
                 Rule::unique('users', 'pseudo')->ignore($this->user()),
             ],
-            'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=6000,max_height=6000'],
         ];
     }
 
@@ -31,6 +31,7 @@ class UpdateProfileRequest extends FormRequest
             'avatar.image' => 'Le fichier doit être une image.',
             'avatar.mimes' => 'Formats acceptés : JPG, PNG ou WebP.',
             'avatar.max' => 'L\'image ne doit pas dépasser 2 Mo.',
+            'avatar.dimensions' => 'L\'image est trop grande (6000 pixels de côté maximum).',
             'avatar.uploaded' => 'L\'image n\'a pas pu être envoyée (2 Mo maximum).',
         ];
     }

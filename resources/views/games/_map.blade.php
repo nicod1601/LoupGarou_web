@@ -8,6 +8,7 @@
       $roleOf     fn (GamePlayer) => bool : afficher le rôle de ce joueur
       $notes      bouton de note de suspicion (privée)
       $marks      [id joueur => nombre] : marques discrètes (votes des alliés, décompte)
+      $mayorId    id du maire en vie (null : pas de maire)
       $fireflies  clé du jeu des lucioles (null : pas de lucioles)
 --}}
 @php
@@ -18,6 +19,7 @@
         $phase === 'ended' => 'Fin de la partie',
         $phase === 'night' => 'Nuit '.$game->day_number,
         in_array($phase, ['intro', 'dusk'], true) => 'La nuit va tomber',
+        in_array($phase, ['election', 'mayor'], true) => 'Jour '.$game->day_number.' · élection du maire',
         $phase === 'vote' => 'Jour '.$game->day_number.' · vote',
         $phase === 'tie' => 'Jour '.$game->day_number.' · égalité',
         default => 'Jour '.$game->day_number,
@@ -25,6 +27,7 @@
     $marks ??= [];
     $notes ??= false;
     $fireflies ??= null;
+    $mayorId ??= null;
     $roleOf ??= fn ($p) => false;
     $defaultAvatar = asset('images/default-avatar.svg');
     $count = $seats->count();
@@ -202,7 +205,7 @@
                             <path d="M24 25v9M19 29.5h10" stroke="currentColor" stroke-width="1.4"/>
                         </svg>
                     @else
-                        <img src="{{ $seat->avatar_url }}" alt="Avatar de {{ $seat->display_name }}">
+                        <img src="{{ $seat->avatar_url }}" alt="Avatar de {{ $seat->display_name }}" width="256" height="256" decoding="async">
                     @endif
                     @unless ($seat->is_alive)
                         <x-icon name="grave" class="house-dead-sign" />
@@ -222,6 +225,9 @@
                     @endif
                 </span>
                 <span class="house-name" title="{{ $seat->display_name }}">{{ $seat->display_name }}{{ $isMe ? ' · toi' : '' }}</span>
+                @if ($seat->id === $mayorId)
+                    <span class="house-role"><x-icon name="trophy" class="size-4" />Maire</span>
+                @endif
                 @if ($seat->role && $roleOf($seat))
                     <span class="house-role"><x-role-icon :role="$seat->role" class="size-4" />{{ $seat->role_label }}</span>
                 @endif

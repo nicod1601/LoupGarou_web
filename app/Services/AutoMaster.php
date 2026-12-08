@@ -124,6 +124,11 @@ class AutoMaster
     {
         $now = now()->getTimestamp();
 
+        // Jour 2 : l'élection du maire passe avant le débat.
+        if ($this->engine->electionDue($game)) {
+            $this->engine->openElection($game);
+        }
+
         if ($this->engine->get($game, 'auto.key') !== $this->key($game)) {
             $this->enter($game, $now);
         }
@@ -156,6 +161,16 @@ class AutoMaster
 
             case GameEngine::PHASE_DAY:
                 $duration = $auto['debate'];
+                $this->engine->startTimer($game, $duration);
+                break;
+
+            case GameEngine::PHASE_ELECTION:
+                $duration = $auto['election'];
+                $this->engine->startTimer($game, $duration);
+                break;
+
+            case GameEngine::PHASE_MAYOR_VOTE:
+                $duration = $auto['mayor_vote'];
                 $this->engine->startTimer($game, $duration);
                 break;
 
@@ -200,15 +215,16 @@ class AutoMaster
             // Tout le monde a joué : on n'attend que la durée minimale (qui cache les rôles absents).
             GameEngine::PHASE_NIGHT => $now >= $auto['earliest'] && $this->pendingActors($game) === 0,
             GameEngine::PHASE_VOTE => $this->everyoneVoted($game, $now),
+            GameEngine::PHASE_MAYOR_VOTE => $this->everyoneVoted($game, $now, 'maire'),
             GameEngine::PHASE_TIE => collect($auto['duel']['players'])->every(fn (int $id) => isset($auto['duel']['choices'][$id])),
             default => false,
         };
     }
 
     /** Clôture du vote dès que tout le monde a voté (après un court délai pour changer d'avis). */
-    private function everyoneVoted(Game $game, int $now): bool
+    private function everyoneVoted(Game $game, int $now, string $step = 'vote'): bool
     {
-        $votes = $this->engine->actionsOf($game, 'vote');
+        $votes = $this->engine->actionsOf($game, $step);
         $all = $game->players
             ->filter(fn (GamePlayer $p) => $this->engine->canVote($p))
             ->every(fn (GamePlayer $p) => $votes->has($p->id));
@@ -232,11 +248,24 @@ class AutoMaster
             GameEngine::PHASE_INTRO, GameEngine::PHASE_DUSK => $this->engine->beginNight($game),
             GameEngine::PHASE_NIGHT => $this->engine->nextStep($game, $this->engine->get($game, 'step_index', 0)),
             GameEngine::PHASE_DAY => $this->engine->openVote($game),
+            GameEngine::PHASE_ELECTION => $this->engine->openMayorVote($game),
+            GameEngine::PHASE_MAYOR_VOTE => $this->electMayor($game),
             GameEngine::PHASE_VOTE => $this->engine->closeVote($game),
             GameEngine::PHASE_TIE => $this->playDuelRound($game, $now),
             GameEngine::PHASE_HUNTER => $this->engine->skipHunter($game),
             default => null,
         };
+    }
+
+    /** Sans maître humain, une égalité à l'élection du maire est tirée au sort. */
+    private function electMayor(Game $game): void
+    {
+        $leaders = $this->engine->mayorLeaders($game);
+        if ($leaders->count() > 1) {
+            $this->engine->log($game, "Égalité à l'élection : le maire est tiré au sort.");
+        }
+
+        $this->engine->closeMayorVote($game, $leaders->isEmpty() ? null : $leaders->random());
     }
 
     /**

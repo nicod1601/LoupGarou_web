@@ -6,6 +6,7 @@
     $prompt = $player['prompt'] ?? null;
     $phaseNames = [
         'intro' => ['Le village s\'éveille', 'dawn'], 'night' => ['Nuit', 'moon'], 'day' => ['Jour', 'sun'],
+        'election' => ['Élection du maire', 'trophy'], 'mayor' => ['Élection du maire', 'trophy'],
         'vote' => ['Vote', 'ballot'], 'tie' => ['Égalité', 'scale'], 'hunter' => ['Le chasseur', 'bow'], 'dusk' => ['Crépuscule', 'dawn'],
     ];
 

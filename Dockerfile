@@ -10,9 +10,10 @@ RUN npm run build
 
 FROM php:8.4-fpm-alpine AS php-base
 
-RUN apk add --no-cache oniguruma sqlite-libs libpq \
-    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS oniguruma-dev sqlite-dev postgresql-dev \
-    && docker-php-ext-install mbstring pdo_sqlite pdo_pgsql \
+RUN apk add --no-cache oniguruma sqlite-libs libpq libjpeg-turbo libpng libwebp \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS oniguruma-dev sqlite-dev postgresql-dev libjpeg-turbo-dev libpng-dev libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install mbstring pdo_sqlite pdo_pgsql gd exif \
     && apk del .build-deps
 
 WORKDIR /var/www/html

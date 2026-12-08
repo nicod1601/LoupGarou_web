@@ -33,6 +33,8 @@ class GameView
             // L'hôte lance, relance et arrête la partie (le créateur quand le maître est automatique).
             'isHost' => $game->isHost($user),
             'me' => $me,
+            // Le maire est connu de tous.
+            'mayorId' => $game->isStarted() ? $this->engine->mayor($game)?->id : null,
             'rolesConfig' => config('loupgarou.roles'),
             'canJoin' => $game->isWaiting() && ! $me && ! $isMaster && ! $game->isFull(),
             // L'hôte peut lancer sans que la table soit complète, en retirant des rôles.
@@ -83,7 +85,12 @@ class GameView
         $timer = $this->engine->timer($game);
         if ($timer) {
             return [
-                'label' => $timer['phase'] === GameEngine::PHASE_VOTE ? 'Temps pour voter' : 'Temps de débat',
+                'label' => match ($timer['phase']) {
+                    GameEngine::PHASE_ELECTION => 'Temps pour se présenter',
+                    GameEngine::PHASE_MAYOR_VOTE => 'Temps pour élire le maire',
+                    GameEngine::PHASE_VOTE => 'Temps pour voter',
+                    default => 'Temps de débat',
+                },
                 'seconds' => $timer['seconds'],
                 'ends_at' => $timer['ends_at'],
             ];
@@ -198,6 +205,7 @@ class GameView
             'next' => null,
             'step' => null,
             'vote' => null,
+            'election' => null,
             'tie' => null,
             'hunter' => null,
             'alive' => $alive,
@@ -211,6 +219,7 @@ class GameView
             // Marques sur la carte : votes des loups la nuit, voix du village au vote.
             'marks' => match ($game->phase) {
                 GameEngine::PHASE_NIGHT => $e->currentStep($game) === 'loups' ? $e->wolfTally($game)->all() : [],
+                GameEngine::PHASE_MAYOR_VOTE => $e->mayorTally($game)->all(),
                 GameEngine::PHASE_VOTE => $e->voteTally($game)->all(),
                 default => [],
             },
@@ -234,6 +243,20 @@ class GameView
             case GameEngine::PHASE_DAY:
                 $view['say'] = 'Annonce les morts de la nuit (voir le journal) et laisse le village débattre.';
                 $view['next'] = ['route' => 'games.master.vote', 'label' => 'Ouvrir le vote', 'icon' => 'ballot'];
+                if ($e->electionDue($game)) {
+                    $view['say'] = 'Annonce les morts de la nuit (voir le journal), puis : « Le village va élire son maire. »';
+                    $view['next'] = ['route' => 'games.master.election', 'label' => "Ouvrir l'élection du maire", 'icon' => 'trophy'];
+                }
+                break;
+
+            case GameEngine::PHASE_ELECTION:
+                $view['election'] = ['candidates' => $e->candidates($game)];
+                $view['say'] = 'Les joueurs qui veulent être maire se présentent depuis leur écran.';
+                break;
+
+            case GameEngine::PHASE_MAYOR_VOTE:
+                $view['election'] = $this->masterElection($game);
+                $view['say'] = 'Le village vote pour son maire. Valide l\'élection quand tu le souhaites.';
                 break;
 
             case GameEngine::PHASE_VOTE:
@@ -361,6 +384,27 @@ class GameView
     }
 
     /** @return array<string, mixed> */
+    private function masterElection(Game $game): array
+    {
+        $e = $this->engine;
+        $actions = $e->actionsOf($game, 'maire');
+        $tally = $e->mayorTally($game);
+
+        return [
+            'candidates' => $e->candidates($game)
+                ->map(fn (GamePlayer $p) => ['player' => $p, 'votes' => $tally->get($p->id, 0)])
+                ->sortByDesc('votes')
+                ->values(),
+            'leaders' => $game->players->whereIn('id', $e->mayorLeaders($game))->values(),
+            'voters' => $game->players->filter(fn (GamePlayer $p) => $e->canVote($p))->values()
+                ->map(fn (GamePlayer $p) => [
+                    'player' => $p,
+                    'target_player' => $game->players->firstWhere('id', $actions->get($p->id)?->target_id),
+                ]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
     private function masterVote(Game $game): array
     {
         $e = $this->engine;
@@ -378,6 +422,7 @@ class GameView
                 'target_player' => $game->players->firstWhere('id', $actions->get($p->id)?->target_id),
             ]),
             'raven' => $e->get($game, 'raven_target'),
+            'mayor' => $e->mayor($game)?->id,
         ];
     }
 
@@ -555,7 +600,36 @@ class GameView
                     ? 'La nuit va bientôt tomber. Quand ce sera ton tour, ton écran te le dira.'
                     : 'Le maître du jeu va bientôt faire tomber la nuit.'];
 
+            case GameEngine::PHASE_ELECTION:
+                $candidates = $e->candidates($game);
+
+                return [
+                    'type' => 'candidacy',
+                    'candidate' => $candidates->contains('id', $me->id),
+                    'candidates' => $candidates->map(fn (GamePlayer $p) => $e->label($game, $p->id))->all(),
+                ];
+
+            case GameEngine::PHASE_MAYOR_VOTE:
+                if (! $e->canVote($me)) {
+                    return ['type' => 'wait', 'title' => 'Tu ne peux plus voter', 'icon' => 'lock', 'help' => 'Tu as perdu ton droit de vote.'];
+                }
+                $mine = $e->actionsOf($game, 'maire')->get($me->id);
+                $candidates = $e->candidates($game);
+
+                return [
+                    'type' => 'target', 'action' => 'mayor', 'max' => 1,
+                    'title' => 'Qui sera maire ?', 'icon' => 'trophy',
+                    'help' => 'Candidats : '.$this->names($game, $candidates->pluck('id')->all()).'. Ton vote reste modifiable jusqu\'à la validation.',
+                    'options' => $candidates,
+                    'selected' => $mine && $candidates->contains('id', $mine->target_id) ? [$mine->target_id] : [],
+                    'submitted' => (bool) $mine, 'button' => 'Voter',
+                ];
+
             case GameEngine::PHASE_DAY:
+                if ($e->electionDue($game)) {
+                    return ['type' => 'wait', 'title' => 'Le jour est levé', 'icon' => 'sun', 'help' => 'Le village va élire son maire.'];
+                }
+
                 return ['type' => 'wait', 'title' => 'Le jour est levé', 'icon' => 'sun', 'help' => $auto
                     ? 'Discutez entre vous : le vote s\'ouvrira à la fin du temps de débat.'
                     : 'Discutez entre vous. Le maître du jeu ouvrira le vote.'];

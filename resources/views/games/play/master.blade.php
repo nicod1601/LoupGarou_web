@@ -103,6 +103,69 @@
                 </button>
             </form>
 
+        @elseif ($m['phase'] === 'election')
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="trophy" class="size-6 text-lamp" />Candidatures</h2>
+            <p class="prompt-help">{{ $m['say'] }}</p>
+            <ul class="mt-4 space-y-1">
+                @forelse ($m['election']['candidates'] as $candidate)
+                    <li class="font-display font-bold uppercase">n°{{ $candidate->number }} {{ $candidate->display_name }}</li>
+                @empty
+                    <li class="text-sm text-label">Personne ne se présente pour l'instant.</li>
+                @endforelse
+            </ul>
+            <form method="POST" action="{{ route('games.master.election.vote', $game) }}" class="mt-4"
+                  @if ($m['election']['candidates']->isEmpty()) onsubmit="return confirm('Personne ne se présente : continuer sans maire ?')" @endif>
+                @csrf
+                <button @class(['btn btn-block', 'btn-primary' => $m['election']['candidates']->isNotEmpty()])>
+                    {{ $m['election']['candidates']->isEmpty() ? 'Continuer sans maire' : 'Clore les candidatures et faire voter' }}
+                </button>
+            </form>
+
+        @elseif ($m['phase'] === 'mayor')
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="trophy" class="size-6 text-lamp" />Élection du maire</h2>
+            <p class="prompt-help">{{ $m['say'] }}</p>
+            <ul class="mt-4 space-y-1">
+                @foreach ($m['election']['candidates'] as $row)
+                    <li class="flex items-baseline justify-between gap-3">
+                        <span class="font-display truncate font-bold uppercase">n°{{ $row['player']->number }} {{ $row['player']->display_name }}</span>
+                        <span class="font-display tabular shrink-0 font-bold text-mark">{{ $row['votes'] }}</span>
+                    </li>
+                @endforeach
+            </ul>
+            @php $voted = $m['election']['voters']->filter(fn ($v) => $v['target_player'])->count(); @endphp
+            <details class="mt-3 text-sm" data-keep="master-mayor-voters">
+                <summary class="cursor-pointer text-label">{{ $voted }} / {{ $m['election']['voters']->count() }} joueur(s) ont voté · détail</summary>
+                <ul class="mt-2 divide-y divide-contour-soft">
+                    @foreach ($m['election']['voters'] as $v)
+                        <li class="flex items-center justify-between gap-3 py-1.5">
+                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->display_name }}</span>
+                            @if ($v['target_player'])
+                                <span class="shrink-0 text-lamp">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->display_name }}</span>
+                            @else
+                                <span class="shrink-0 text-label">n'a pas voté</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </details>
+
+            @php $leaders = $m['election']['leaders']; @endphp
+            <div class="mt-4 grid gap-2">
+                @if ($leaders->count() > 1)
+                    <p class="text-sm text-label">Égalité en tête : à toi de désigner le maire.</p>
+                @endif
+                @forelse ($leaders as $leader)
+                    <form method="POST" action="{{ route('games.master.mayor', $game) }}">@csrf
+                        <input type="hidden" name="player_id" value="{{ $leader->id }}">
+                        <button class="btn btn-primary btn-block">Valider : n°{{ $leader->number }} {{ $leader->display_name }} est maire</button>
+                    </form>
+                @empty
+                    <form method="POST" action="{{ route('games.master.mayor', $game) }}">@csrf
+                        <button class="btn w-full">Continuer sans maire</button>
+                    </form>
+                @endforelse
+            </div>
+
         @elseif ($m['phase'] === 'vote')
             <h2 class="prompt-title flex items-center gap-2"><x-icon name="ballot" class="size-6 text-lamp" />Vote du village</h2>
             <p class="prompt-help">{{ $m['say'] }}</p>
@@ -128,7 +191,7 @@
                 <ul class="mt-2 divide-y divide-contour-soft">
                     @foreach ($m['vote']['voters'] as $v)
                         <li class="flex items-center justify-between gap-3 py-1.5">
-                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->display_name }}</span>
+                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->display_name }}@if ($m['vote']['mayor'] === $v['player']->id) <span class="text-label">(maire, voix double)</span>@endif</span>
                             @if ($v['target_player'])
                                 <span class="shrink-0 text-lamp">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->display_name }}</span>
                             @else

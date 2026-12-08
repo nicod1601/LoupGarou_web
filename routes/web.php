@@ -50,6 +50,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/nuit', [GameFlowController::class, 'night'])->name('night');
         Route::post('/etape', [GameFlowController::class, 'next'])->name('next');
         Route::post('/victime', [GameFlowController::class, 'forceVictim'])->name('victim');
+        Route::post('/election', [GameFlowController::class, 'openElection'])->name('election');
+        Route::post('/election/vote', [GameFlowController::class, 'openMayorVote'])->name('election.vote');
+        Route::post('/maire', [GameFlowController::class, 'closeMayorVote'])->name('mayor');
         Route::post('/vote', [GameFlowController::class, 'openVote'])->name('vote');
         Route::post('/cloturer', [GameFlowController::class, 'closeVote'])->name('close');
         Route::post('/egalite', [GameFlowController::class, 'resolveTie'])->name('tie');

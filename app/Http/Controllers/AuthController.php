@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Models\User;
+use App\Services\AvatarOptimizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -50,13 +51,13 @@ class AuthController extends Controller
         return view('auth.register');
     }
 
-    public function register(RegisterRequest $request): RedirectResponse
+    public function register(RegisterRequest $request, AvatarOptimizer $avatars): RedirectResponse
     {
         $user = new User([
             'pseudo' => $request->string('pseudo')->trim()->toString(),
             'password' => $request->string('password')->toString(),
             // Le nom du fichier est généré par Laravel : on ne garde jamais celui de l'utilisateur.
-            'avatar' => $request->file('avatar')->store('avatars', 'public'),
+            'avatar' => $avatars->store($request->file('avatar'), 'avatars'),
         ]);
         $user->save();
 

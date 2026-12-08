@@ -1,6 +1,11 @@
 {{-- Ce que le joueur doit faire (ou attendre), dans la légende. $prompt vient de GameView::prompt(). --}}
 @php
-    $sleepAgain = $game->auto_master ? 'Tu peux te rendormir.' : 'Attends que le maître du jeu te rendorme.';
+    // On ne parle de se rendormir que la nuit.
+    $sleepAgain = match (true) {
+        $game->phase !== 'night' => '',
+        $game->auto_master => 'Tu peux te rendormir.',
+        default => 'Attends que le maître du jeu te rendorme.',
+    };
     // Un choix commencé n'est conservé que pour la même question (sinon il glisserait sur l'étape suivante).
     $formKey = implode('-', ['act', $game->day_number, $game->phase, $prompt['step'] ?? $prompt['action'] ?? $prompt['type'], $prompt['round'] ?? 0]);
 @endphp
@@ -54,6 +59,23 @@
             @endif
             @if (! empty($prompt['result']))
                 <p class="mt-3 flex items-start gap-2 rounded-[5px] border border-lamp/50 bg-lamp/10 px-3 py-2 text-sm font-semibold text-lamp"><x-icon name="eye" class="mt-px size-4" />{{ $prompt['result'] }}</p>
+            @endif
+        </section>
+        @break
+
+    @case('candidacy')
+        <section class="panel panel-active">
+            <h2 class="prompt-title flex items-center gap-2"><x-icon name="trophy" class="size-6 text-lamp" />Élection du maire</h2>
+            <p class="prompt-help">Veux-tu te présenter ? La voix du maire compte double au vote du village.</p>
+            <p class="mt-3 text-sm text-label">Candidats : {{ implode(', ', $prompt['candidates']) ?: 'personne pour l\'instant' }}.</p>
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4">
+                @csrf
+                <button name="candidate" value="{{ $prompt['candidate'] ? '0' : '1' }}" @class(['btn btn-block', 'btn-primary' => ! $prompt['candidate']])>
+                    {{ $prompt['candidate'] ? 'Retirer ma candidature' : 'Je me présente' }}
+                </button>
+            </form>
+            @if ($prompt['candidate'])
+                <p class="mt-3 flex items-center justify-center gap-1.5 text-sm text-ok"><x-icon name="check" class="size-4" />Tu es candidat.</p>
             @endif
         </section>
         @break

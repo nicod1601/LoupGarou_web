@@ -301,6 +301,8 @@
         }
     }
     .map[data-phase='day'],
+    .map[data-phase='election'],
+    .map[data-phase='mayor'],
     .map[data-phase='vote'],
     .map[data-phase='tie'],
     .map[data-phase='hunter'],
