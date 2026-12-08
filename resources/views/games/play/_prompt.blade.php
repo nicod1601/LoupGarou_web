@@ -31,16 +31,11 @@
                 @endif
             @else
                 @php
-                    $emptyText = $game->table_mode
-                        ? ($multi ? 'Touche '.$prompt['max'].' noms' : 'Touche un nom')
-                        : ($multi ? 'Clique '.$prompt['max'].' maisons sur la carte' : 'Clique une maison sur la carte');
+                    $emptyText = $multi ? 'Clique '.$prompt['max'].' joueurs sur la carte' : 'Clique un joueur sur la carte';
                 @endphp
                 <form method="POST" action="{{ route('games.play', $game) }}" id="act-form" data-form="{{ $formKey }}" data-pick-form class="mt-4">
                     @csrf
-                    @if ($game->table_mode)
-                        @include('games._pick_list')
-                    @endif
-                    <p @class(['choice', 'mt-3' => $game->table_mode]) data-choice data-filled="false" data-empty-text="{{ $emptyText }}">
+                    <p class="choice" data-choice data-filled="false" data-empty-text="{{ $emptyText }}">
                         <x-icon name="target" class="size-5" /><span data-choice-text>{{ $emptyText }}</span>
                     </p>
                     <button class="btn btn-primary btn-block mt-3" data-choice-submit>
@@ -50,9 +45,7 @@
                     @if (! empty($prompt['optional']))
                         <button name="pass" value="1" formnovalidate class="btn mt-2 w-full">Ne rien faire</button>
                     @endif
-                    @unless ($game->table_mode)
-                        <p class="mt-2 text-center text-xs text-label">Raccourcis : numéro de la maison au clavier, puis Entrée.</p>
-                    @endunless
+                    <p class="mt-2 text-center text-xs text-label">Raccourcis : numéro de la maison au clavier, puis Entrée.</p>
                 </form>
             @endif
 

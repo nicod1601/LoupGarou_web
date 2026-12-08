@@ -22,8 +22,8 @@
         ];
     }
     $marks = $master['marks'] ?? ($prompt['marks'] ?? []);
-    // Mode Table : on désigne en touchant un nom dans la légende, la carte ne sert qu'à regarder.
-    $mapPick = $game->table_mode ? null : $pick;
+    // On désigne toujours en cliquant directement sur la maison du joueur sur la carte (y compris en mode Table).
+    $mapPick = $pick;
 @endphp
 
 @if ($wake)
@@ -195,7 +195,7 @@
         @if ($game->table_mode && $game->isStarted() && ! $dim && ! $master)
             @include('games._village_list')
         @endif
-        <div @class(['max-lg:hidden' => $game->table_mode && $game->isStarted() && ! ($player['fireflies'] ?? false)])>
+        <div @class(['max-lg:hidden' => $game->table_mode && $game->isStarted() && ! ($player['fireflies'] ?? false) && ! $mapPick])>
         @include('games._map', [
             'phase' => $mapPhase,
             'pick' => $mapPick,
