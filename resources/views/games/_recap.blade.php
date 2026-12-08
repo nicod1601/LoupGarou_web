@@ -10,7 +10,7 @@
                 <span class="seat-number">{{ $p->number }}</span>
                 <x-role-icon :role="$p->role" class="size-9" />
                 <div class="min-w-0 flex-1">
-                    <p @class(['truncate text-sm font-semibold', 'line-through decoration-1' => ! $p->is_alive])>{{ $p->user->pseudo }}</p>
+                    <p @class(['truncate text-sm font-semibold', 'line-through decoration-1' => ! $p->is_alive])>{{ $p->display_name }}</p>
                     <p class="truncate text-xs text-label">{{ $p->role_label }} · {{ config('loupgarou.teams.'.$row['camp']) }}</p>
                 </div>
                 @if ($row['won'])

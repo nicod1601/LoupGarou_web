@@ -1,5 +1,9 @@
 {{-- Ce que le joueur doit faire (ou attendre), dans la légende. $prompt vient de GameView::prompt(). --}}
-@php $sleepAgain = $game->auto_master ? 'Tu peux te rendormir.' : 'Attends que le maître du jeu te rendorme.'; @endphp
+@php
+    $sleepAgain = $game->auto_master ? 'Tu peux te rendormir.' : 'Attends que le maître du jeu te rendorme.';
+    // Un choix commencé n'est conservé que pour la même question (sinon il glisserait sur l'étape suivante).
+    $formKey = implode('-', ['act', $game->day_number, $game->phase, $prompt['step'] ?? $prompt['action'] ?? $prompt['type'], $prompt['round'] ?? 0]);
+@endphp
 @switch($prompt['type'])
     @case('target')
         {{-- On désigne en cliquant les maisons sur la carte (elles sont liées à ce formulaire), puis on valide. --}}
@@ -13,7 +17,7 @@
             @if (! empty($prompt['allies']) && $prompt['allies']->isNotEmpty())
                 <ul class="mt-3 space-y-1 text-xs text-label">
                     @foreach ($prompt['allies'] as $ally)
-                        <li class="flex items-center gap-2"><x-role-icon role="loup_garou" class="size-5" />{{ $ally['player']->user->pseudo }} : {{ $ally['target'] ? '→ '.$ally['target'] : 'n\'a pas encore choisi' }}</li>
+                        <li class="flex items-center gap-2"><x-role-icon role="loup_garou" class="size-5" />{{ $ally['player']->display_name }} : {{ $ally['target'] ? '→ '.$ally['target'] : 'n\'a pas encore choisi' }}</li>
                     @endforeach
                 </ul>
             @endif
@@ -21,7 +25,7 @@
             @if ($prompt['options']->isEmpty())
                 <p class="mt-4 text-sm text-label">Personne à choisir.</p>
                 @if (! empty($prompt['optional']) && ! $prompt['submitted'])
-                    <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4">@csrf
+                    <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4">@csrf
                         <button name="pass" value="1" class="btn w-full py-3">Ne rien faire</button>
                     </form>
                 @endif
@@ -31,7 +35,7 @@
                         ? ($multi ? 'Touche '.$prompt['max'].' noms' : 'Touche un nom')
                         : ($multi ? 'Clique '.$prompt['max'].' maisons sur la carte' : 'Clique une maison sur la carte');
                 @endphp
-                <form method="POST" action="{{ route('games.play', $game) }}" id="act-form" data-form="act" data-pick-form class="mt-4">
+                <form method="POST" action="{{ route('games.play', $game) }}" id="act-form" data-form="{{ $formKey }}" data-pick-form class="mt-4">
                     @csrf
                     @if ($game->table_mode)
                         @include('games._pick_list')
@@ -61,11 +65,32 @@
         </section>
         @break
 
+    @case('cards')
+        <section class="panel panel-active">
+            <h2 class="prompt-title flex items-center gap-2"><x-role-icon role="comedien" class="size-8" />{{ $prompt['title'] }}</h2>
+            <p class="prompt-help">{{ $prompt['help'] }}</p>
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4 grid grid-cols-3 gap-2">
+                @csrf
+                @foreach ($prompt['cards'] as $card)
+                    <label class="block">
+                        <input type="radio" name="card" value="{{ $card }}" class="peer sr-only" @checked($prompt['selected'] === $card)>
+                        <span class="pick-card"><x-role-icon :role="$card" class="size-14" /><span class="font-display text-sm font-semibold uppercase">{{ $rolesConfig[$card]['label'] }}</span></span>
+                    </label>
+                @endforeach
+                <button class="btn btn-primary btn-block col-span-3">{{ $prompt['submitted'] ? 'Modifier' : 'Jouer ce rôle' }}</button>
+                <button name="pass" value="1" class="btn col-span-3">Ne rien faire</button>
+            </form>
+            @if ($prompt['submitted'])
+                <p class="mt-3 flex items-center justify-center gap-1.5 text-sm text-ok"><x-icon name="check" class="size-4" />Choix enregistré. {{ $sleepAgain }}</p>
+            @endif
+        </section>
+        @break
+
     @case('camp')
         <section class="panel panel-active">
             <h2 class="prompt-title">{{ $prompt['title'] }}</h2>
             <p class="prompt-help">{{ $prompt['help'] }}</p>
-            <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-2 gap-3">
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4 grid grid-cols-2 gap-3">
                 @csrf
                 @foreach (['village' => ['villageois', 'Le village'], 'loups' => ['loup_garou', 'Les loups-garous']] as $value => [$icon, $label])
                     <label class="block">
@@ -86,7 +111,7 @@
             <h2 class="prompt-title">{{ $prompt['title'] }}</h2>
             <p class="prompt-help">{{ $prompt['help'] }}</p>
             <p class="mt-3 text-sm">Victime des loups : <strong>{{ $prompt['victim'] ?? 'personne' }}</strong></p>
-            <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-2 gap-3">
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4 grid grid-cols-2 gap-3">
                 @csrf
                 @foreach (['1' => 'Infecter', '0' => 'Ne rien faire'] as $value => $label)
                     <label class="block">
@@ -110,7 +135,7 @@
             <h2 class="prompt-title">{{ $prompt['title'] }}</h2>
             <p class="prompt-help">{{ $prompt['help'] }}</p>
 
-            <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 space-y-5">
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4 space-y-5">
                 @csrf
                 <fieldset>
                     <legend class="label">Potion de vie {{ $prompt['potions']['life'] ? '' : '(déjà utilisée)' }}</legend>
@@ -124,7 +149,7 @@
                             @foreach ($prompt['victims'] as $victim)
                                 <label @class(['option', 'opacity-40' => ! $prompt['potions']['life']])>
                                     <input type="radio" name="heal" value="{{ $victim->id }}" class="check" @checked($prompt['heal'] === $victim->id) @disabled(! $prompt['potions']['life'])>
-                                    <span class="text-sm">Sauver <strong>n°{{ $victim->number }} {{ $victim->user->pseudo }}</strong> (attaqué cette nuit)</span>
+                                    <span class="text-sm">Sauver <strong>n°{{ $victim->number }} {{ $victim->display_name }}</strong> (attaqué cette nuit)</span>
                                 </label>
                             @endforeach
                         </div>
@@ -136,7 +161,7 @@
                     <select id="poison" name="poison" class="input" @disabled(! $prompt['potions']['death'])>
                         <option value="">Empoisonner personne</option>
                         @foreach ($prompt['targets'] as $target)
-                            <option value="{{ $target->id }}" @selected($prompt['poison'] === $target->id)>n°{{ $target->number }} {{ $target->user->pseudo }}</option>
+                            <option value="{{ $target->id }}" @selected($prompt['poison'] === $target->id)>n°{{ $target->number }} {{ $target->display_name }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -163,7 +188,7 @@
         <section class="panel panel-active">
             <h2 class="prompt-title flex items-center gap-2"><x-icon name="scale" class="size-6 text-lamp" />{{ $prompt['title'] }}</h2>
             <p class="prompt-help">Manche {{ $prompt['round'] }}. {{ $prompt['help'] }}</p>
-            <form method="POST" action="{{ route('games.play', $game) }}" data-form="act" class="mt-4 grid grid-cols-3 gap-2">
+            <form method="POST" action="{{ route('games.play', $game) }}" data-form="{{ $formKey }}" class="mt-4 grid grid-cols-3 gap-2">
                 @csrf
                 @foreach (['pierre' => ['rock', 'Pierre'], 'feuille' => ['paper', 'Feuille'], 'ciseaux' => ['scissors', 'Ciseaux']] as $value => [$icon, $label])
                     <label class="block">

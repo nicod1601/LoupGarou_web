@@ -46,7 +46,7 @@ class GameFlowController extends Controller
                 return $this->auto->submitDuel($game, $me, $request->string('rps')->toString());
             }
 
-            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'pass']));
+            return $this->engine->submit($game, $me, $request->only(['target', 'targets', 'camp', 'infect', 'heal', 'poison', 'card', 'pass']));
         });
 
         // Pas de bandeau de succès : la consigne confirme déjà le choix, et un bandeau allumé la nuit

@@ -10,6 +10,8 @@
     <a href="{{ route('games.create') }}" class="btn btn-primary max-xs:w-full"><x-icon name="plus" />Créer une partie</a>
 </div>
 
+{{-- La liste se met à jour toute seule (voir resources/js/app.js). --}}
+<div data-live-list>
 <section aria-labelledby="open-title">
     <h2 id="open-title" class="section-title mb-3 flex items-center gap-2"><x-icon name="house" class="size-4" />Villages en attente de joueurs</h2>
     @if ($open->isEmpty())
@@ -37,4 +39,5 @@
         </ul>
     </section>
 @endif
+</div>
 @endsection

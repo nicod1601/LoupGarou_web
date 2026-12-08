@@ -67,6 +67,10 @@ class GameEngine
             'powers_lost' => false,
             'wolf_died' => false,
             'fox_lost' => false,
+            // Comédien : les cartes posées au départ, et celles qu'il n'a pas encore jouées.
+            'comedian_deck' => $deck = $this->drawComedianCards($game),
+            'comedian_cards' => $deck,
+            'comedian_role' => null,
             'steps' => [],
             'step_index' => 0,
         ];
@@ -75,6 +79,25 @@ class GameEngine
         $game->save();
 
         $this->log($game, 'Les rôles sont distribués. Consultez votre carte, puis attendez la tombée de la nuit.');
+    }
+
+    /**
+     * Les trois cartes du comédien : le choix du maître du jeu d'abord, complété au hasard.
+     * Un rôle déjà distribué à quelqu'un n'est jamais proposé.
+     *
+     * @return array<int, string>
+     */
+    private function drawComedianCards(Game $game): array
+    {
+        $roles = $game->roles()->pluck('role');
+        if (! $roles->contains('comedien')) {
+            return [];
+        }
+
+        $available = collect(config('loupgarou.comedian_cards'))->diff($roles);
+        $chosen = collect($game->comedian_cards ?? [])->intersect($available)->unique();
+
+        return $chosen->concat($available->diff($chosen)->shuffle())->take(3)->values()->all();
     }
 
     public function beginNight(Game $game): ?string
@@ -87,7 +110,7 @@ class GameEngine
         $this->set($game, [
             'victim' => null, 'victim2' => null, 'victim3' => null,
             'infected' => null, 'healed' => null, 'poisoned' => null,
-            'forced_victim' => null, 'raven_target' => null,
+            'forced_victim' => null, 'raven_target' => null, 'comedian_role' => null,
         ]);
         $steps = $this->buildSteps($game);
         $this->set($game, ['steps' => $steps, 'step_index' => 0]);
@@ -199,7 +222,9 @@ class GameEngine
         if ($tied->count() === 1) {
             $this->lynch($game, $tied->first());
         } else {
-            $scapegoat = $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'bouc_emissaire');
+            $scapegoat = $this->get($game, 'powers_lost', false)
+                ? null
+                : $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'bouc_emissaire');
             if ($scapegoat) {
                 $this->log($game, "Égalité : le bouc émissaire {$this->label($game, $scapegoat->id)} est désigné.");
                 $this->kill($game, $scapegoat, 'vote');
@@ -284,6 +309,16 @@ class GameEngine
 
         $player->is_alive = true;
         $player->save();
+
+        // Un chasseur ressuscité avant d'avoir tiré ne tire plus.
+        $pending = $this->get($game, 'pending_hunters', []);
+        if (in_array($player->id, $pending, true)) {
+            $this->set($game, 'pending_hunters', array_values(array_diff($pending, [$player->id])));
+            if ($game->phase === self::PHASE_HUNTER && ! $this->pendingHunter($game)) {
+                $this->afterDeaths($game, $this->get($game, 'return_to', self::PHASE_DAY));
+            }
+        }
+
         $this->log($game, "Le maître du jeu ressuscite {$this->label($game, $player->id)}.", GameEvent::MASTER);
         $this->log($game, "✨ {$this->label($game, $player->id)} revient dans la partie.");
         $game->save();
@@ -395,23 +430,36 @@ class GameEngine
                 if (! $target) {
                     return 'Choix invalide.';
                 }
+                if (in_array($step, ['loups', 'grand_mechant_loup', 'loup_blanc'], true) && $target->id === $this->partnerOf($game, $me)) {
+                    return 'Tu ne peux pas choisir ce joueur.';
+                }
                 $attributes['target_id'] = $target->id;
                 if ($step === 'voyante') {
                     $attributes['data'] = ['role' => $target->role];
-                } elseif ($step === 'renard') {
-                    $attributes['data'] = ['wolf' => $this->foxSniff($game, $target)];
                 }
                 break;
 
             case 'pick_two':
+            case 'pick_three':
                 $options = $this->options($game, $step, $me);
                 $ids = collect((array) ($in['targets'] ?? []))->map(fn ($id) => (int) $id)->unique()->values();
-                $needed = min(2, $options->count());
+                $needed = min($this->picksFor($kind), $options->count());
                 if ($ids->count() !== $needed || $ids->diff($options->pluck('id'))->isNotEmpty()) {
                     return "Choisis exactement $needed joueur(s).";
                 }
                 $attributes['target_id'] = $ids[0];
                 $attributes['target2_id'] = $ids[1] ?? null;
+                if ($step === 'renard') {
+                    $attributes['data'] = ['targets' => $ids->all(), 'wolf' => $this->foxSniff($game, $ids->all())];
+                }
+                break;
+
+            case 'role_card':
+                $card = $in['card'] ?? null;
+                if (! in_array($card, $this->get($game, 'comedian_cards', []), true)) {
+                    return "Cette carte n'est pas disponible.";
+                }
+                $attributes['data'] = ['card' => $card];
                 break;
 
             case 'camp':
@@ -439,6 +487,9 @@ class GameEngine
                     if (! $state['death'] || ! $victim || ! $victim->is_alive) {
                         return 'Tu ne peux pas empoisonner ce joueur.';
                     }
+                    if ($victim->id === $this->partnerOf($game, $me)) {
+                        return 'Tu ne peux pas choisir ce joueur.';
+                    }
                 }
                 $attributes['data'] = ['heal' => $heal, 'poison' => $poison];
                 break;
@@ -461,6 +512,11 @@ class GameEngine
         $target = $game->players->firstWhere('id', (int) ($in['target'] ?? 0));
         if (! $target || ! $target->is_alive || $target->id === $me->id) {
             return 'Vote invalide.';
+        }
+        // Le couple passe avant le camp : on ne vote jamais contre son amoureux.
+        // Message volontairement neutre (comme pour les attaques) : l'écran peut être vu par les voisins.
+        if ($target->id === $this->partnerOf($game, $me)) {
+            return 'Tu ne peux pas choisir ce joueur.';
         }
 
         $this->saveAction($game, $me, 'vote', ['target_id' => $target->id, 'target2_id' => null, 'data' => null]);
@@ -507,6 +563,8 @@ class GameEngine
     private function buildSteps(Game $game): array
     {
         $present = $game->roles->pluck('count', 'role');
+        // Les rôles des cartes du comédien sont appelés chaque nuit, qu'il les joue ou non.
+        $borrowable = $this->get($game, 'comedian_deck', []);
         $steps = [];
 
         foreach (config('loupgarou.night_steps') as $key => $def) {
@@ -518,7 +576,7 @@ class GameEngine
             }
 
             $needs = $def['requires'] ?? ($def['actors'] === 'wolves' ? null : $def['actors']);
-            if ($needs !== null && ! $present->has($needs)) {
+            if ($needs !== null && ! $present->has($needs) && ! in_array($needs, $borrowable, true)) {
                 continue;
             }
 
@@ -569,8 +627,39 @@ class GameEngine
         return match ($actors) {
             'wolves' => $game->players->filter(fn (GamePlayer $p) => $p->is_alive && $this->isWolf($p))->values(),
             'lovers' => $game->players->whereIn('id', $this->get($game, 'lovers', []))->values(),
-            default => $game->players->where('role', $actors)->values(),
+            default => $game->players
+                ->filter(fn (GamePlayer $p) => $p->role === $actors
+                    || ($p->role === 'comedien' && $this->get($game, 'comedian_role') === $actors))
+                ->values(),
         };
+    }
+
+    /** Nombre de joueurs à désigner pour ce type d'étape. */
+    public function picksFor(string $kind): int
+    {
+        return match ($kind) {
+            'pick_two' => 2,
+            'pick_three' => 3,
+            default => 1,
+        };
+    }
+
+    /** Identifiant de l'amoureux de ce joueur, ou null s'il n'est pas en couple. */
+    public function partnerOf(Game $game, GamePlayer $player): ?int
+    {
+        $lovers = $this->get($game, 'lovers', []);
+
+        return in_array($player->id, $lovers, true)
+            ? collect($lovers)->first(fn (int $id) => $id !== $player->id)
+            : null;
+    }
+
+    /** Les deux amoureux sont-ils de camps différents (village et loups, par exemple) ? */
+    private function isMixedCouple(Game $game): bool
+    {
+        $couple = $game->players->whereIn('id', $this->get($game, 'lovers', []))->values();
+
+        return $couple->count() === 2 && $this->campOf($couple[0]) !== $this->campOf($couple[1]);
     }
 
     /** Joueurs qui doivent encore faire un choix à cette étape. */
@@ -595,6 +684,7 @@ class GameEngine
             'chien_loup' => $p->flag('camp') === null,
             'cupidon' => empty($this->get($game, 'lovers', [])),
             'amoureux', 'freres', 'soeurs' => false,
+            'comedien' => ! empty($this->get($game, 'comedian_cards', [])),
             'renard' => ! $this->get($game, 'fox_lost', false),
             'grand_mechant_loup' => ! $this->get($game, 'wolf_died', false) && $this->get($game, 'victim') !== null,
             'infect_pere_des_loups' => ! $this->get($game, 'infect_used', false) && $this->get($game, 'victim') !== null,
@@ -658,6 +748,20 @@ class GameEngine
         $actions = $this->actionsOf($game, $step);
 
         switch ($step) {
+            case 'comedien':
+                if ($card = $actions->first()?->data['card'] ?? null) {
+                    $this->set($game, [
+                        'comedian_role' => $card,
+                        'comedian_cards' => array_values(array_diff($this->get($game, 'comedian_cards', []), [$card])),
+                    ]);
+                    // La carte de la sorcière arrive avec ses deux potions.
+                    if ($card === 'sorciere') {
+                        $this->set($game, 'witch', ['life' => true, 'death' => true]);
+                    }
+                    $this->log($game, 'Le comédien joue cette nuit : '.config("loupgarou.roles.$card.label").'.', GameEvent::MASTER);
+                }
+                break;
+
             case 'enfant_sauvage':
                 if ($id = $actions->first()?->target_id) {
                     $this->set($game, 'wild_model', $id);
@@ -697,7 +801,7 @@ class GameEngine
             case 'renard':
                 if ($actions->first() && ! ($actions->first()->data['wolf'] ?? true)) {
                     $this->set($game, 'fox_lost', true);
-                    $this->log($game, 'Pas de loup dans le groupe flairé : le renard perd son pouvoir.', GameEvent::MASTER);
+                    $this->log($game, 'Aucun loup parmi les joueurs flairés : le renard perd son pouvoir.', GameEvent::MASTER);
                 }
                 break;
 
@@ -793,11 +897,10 @@ class GameEngine
         }
     }
 
-    private function foxSniff(Game $game, GamePlayer $target): bool
+    /** @param array<int, int> $ids les joueurs choisis par le renard */
+    private function foxSniff(Game $game, array $ids): bool
     {
-        $group = array_merge([$target->id], $this->neighbors($game, $target));
-
-        return $game->players->whereIn('id', $group)->contains(fn (GamePlayer $p) => $this->isWolf($p));
+        return $game->players->whereIn('id', $ids)->contains(fn (GamePlayer $p) => $this->isWolf($p));
     }
 
     /** @return array<int, int> ids des voisins vivants (gauche, droite) */
@@ -874,7 +977,7 @@ class GameEngine
         }
 
         $bear = $game->players->first(fn (GamePlayer $p) => $p->is_alive && $p->role === 'montreur_d_ours');
-        if ($bear) {
+        if ($bear && ! $this->get($game, 'powers_lost', false)) {
             $near = $game->players->whereIn('id', $this->neighbors($game, $bear));
             if ($near->contains(fn (GamePlayer $p) => $this->isWolf($p))) {
                 $this->log($game, "🐻 L'ours grogne : un voisin du montreur d'ours est un loup-garou !");
@@ -902,7 +1005,7 @@ class GameEngine
             return;
         }
 
-        if ($player->role === 'idiot_du_village' && ! $player->flag('no_vote')) {
+        if ($player->role === 'idiot_du_village' && ! $player->flag('no_vote') && ! $this->get($game, 'powers_lost', false)) {
             $player->setFlag('no_vote', true);
             $player->save();
             $this->log($game, "🤪 {$this->label($game, $player->id)} est l'idiot du village : il survit mais ne pourra plus voter.");
@@ -927,13 +1030,18 @@ class GameEngine
         $player->save();
 
         $name = $this->label($game, $player->id);
-        $this->log($game, "☠️ $name est mort(e). Il/elle était {$player->role_label}.");
+        if ($game->reveal_dead_roles) {
+            $this->log($game, "☠️ $name est mort(e). Il/elle était {$player->role_label}.");
+        } else {
+            $this->log($game, "☠️ $name est mort(e).");
+            $this->log($game, "$name était {$player->role_label}.", GameEvent::MASTER);
+        }
 
         if ($this->isWolf($player)) {
             $this->set($game, 'wolf_died', true);
         }
 
-        if ($player->role === 'chasseur') {
+        if ($player->role === 'chasseur' && ! $this->get($game, 'powers_lost', false)) {
             $this->set($game, 'pending_hunters', array_merge($this->get($game, 'pending_hunters', []), [$player->id]));
         }
 
@@ -975,7 +1083,14 @@ class GameEngine
     /** Après une ou plusieurs morts : fin de partie ? chasseur à faire tirer ? sinon on reprend. */
     private function afterDeaths(Game $game, string $returnTo): void
     {
-        if ($winner = $this->checkWin($game)) {
+        $winner = $this->checkWin($game);
+
+        // Les loups ne gagnent pas tant que le chasseur mort n'a pas tiré : sa balle peut tout changer.
+        if ($winner === 'loups' && $this->pendingHunter($game)) {
+            $winner = null;
+        }
+
+        if ($winner) {
             $this->finish($game, $winner);
 
             return;
@@ -1012,9 +1127,9 @@ class GameEngine
             return 'personne';
         }
 
+        // Le couple passe avant tout : s'il ne reste que les deux amoureux, ce sont eux qui gagnent.
         $lovers = $this->get($game, 'lovers', []);
-        if ($alive->count() === 2 && $alive->every(fn (GamePlayer $p) => in_array($p->id, $lovers, true))
-            && $this->isWolf($alive[0]) !== $this->isWolf($alive[1])) {
+        if ($alive->count() === 2 && $alive->every(fn (GamePlayer $p) => in_array($p->id, $lovers, true))) {
             return 'amoureux';
         }
 
@@ -1043,9 +1158,15 @@ class GameEngine
     /** Ce joueur fait-il partie des gagnants de cette partie terminée ? (camp en fin de partie) */
     public function isWinner(Game $game, GamePlayer $p): bool
     {
+        // Un couple de camps différents ne gagne qu'en tant que couple, jamais avec l'un des camps.
+        if (in_array($game->winner, ['village', 'loups'], true)
+            && $this->partnerOf($game, $p) !== null && $this->isMixedCouple($game)) {
+            return false;
+        }
+
         return match ($game->winner) {
             'village' => ! $this->isWolf($p) && config("loupgarou.roles.{$p->role}.team") !== 'solo',
-            'loups' => $this->isWolf($p),
+            'loups' => $this->isWolf($p) && $p->role !== 'loup_blanc', // le loup blanc gagne seul
             'amoureux' => in_array($p->id, $this->get($game, 'lovers', []), true),
             'joueur_de_flute', 'loup_blanc', 'ange', 'bouffon' => $p->role === $game->winner,
             default => false,
@@ -1110,7 +1231,7 @@ class GameEngine
     {
         $p = $game->players->firstWhere('id', $playerId);
 
-        return $p ? "n°{$p->number} {$p->user->pseudo}" : '?';
+        return $p ? "n°{$p->number} {$p->display_name}" : '?';
     }
 
     public function log(Game $game, string $message, string $visibility = GameEvent::PUBLIC, ?int $playerId = null): void

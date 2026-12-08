@@ -14,14 +14,14 @@ class Game extends Model
 
     public const ENDED = 'ended';
 
-    protected $fillable = ['name', 'creator_id', 'master_id', 'max_players', 'ghost_mode', 'auto_master', 'table_mode'];
+    protected $fillable = ['name', 'creator_id', 'master_id', 'max_players', 'ghost_mode', 'auto_master', 'table_mode', 'reveal_dead_roles', 'comedian_cards'];
 
     // Une partie fraîchement créée est « en attente » même avant d'être relue en base.
-    protected $attributes = ['status' => self::WAITING, 'day_number' => 0, 'ghost_mode' => false, 'auto_master' => false, 'table_mode' => false];
+    protected $attributes = ['status' => self::WAITING, 'day_number' => 0, 'ghost_mode' => false, 'auto_master' => false, 'table_mode' => false, 'reveal_dead_roles' => false];
 
     protected function casts(): array
     {
-        return ['started_at' => 'datetime', 'state' => 'array', 'ghost_mode' => 'boolean', 'auto_master' => 'boolean', 'table_mode' => 'boolean'];
+        return ['started_at' => 'datetime', 'state' => 'array', 'ghost_mode' => 'boolean', 'auto_master' => 'boolean', 'table_mode' => 'boolean', 'reveal_dead_roles' => 'boolean', 'comedian_cards' => 'array'];
     }
 
     /**

@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\GameFlowController;
+use App\Http\Controllers\GameSetupController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +34,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/parties/{game}/lancer', [GameController::class, 'start'])->name('games.start');
     Route::post('/parties/{game}/relancer', [GameController::class, 'relaunch'])->name('games.relaunch');
     Route::delete('/parties/{game}', [GameController::class, 'destroy'])->name('games.destroy');
+
+    // Réglages du maître du jeu.
+    Route::get('/parties/{game}/composition', [GameSetupController::class, 'editComposition'])->name('games.composition.edit');
+    Route::put('/parties/{game}/composition', [GameSetupController::class, 'updateComposition'])->name('games.composition.update');
+    Route::get('/parties/{game}/joueurs', [GameSetupController::class, 'editPlayers'])->name('games.players.edit');
+    Route::put('/parties/{game}/joueurs/{player}', [GameSetupController::class, 'updatePlayer'])
+        ->scopeBindings()->name('games.players.update');
 
     // Déroulement de la partie.
     Route::get('/parties/{game}/etat', [GameFlowController::class, 'state'])->name('games.state');

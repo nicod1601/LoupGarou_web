@@ -15,7 +15,7 @@
                 <li @class(['flex items-center gap-3 py-2', 'opacity-50' => ! $gp->is_alive])>
                     <span class="seat-number seat-number-sm">{{ $gp->number }}</span>
                     <x-role-icon :role="$gp->role" class="size-8" />
-                    <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ $gp->user->pseudo }}</span>
+                    <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ $gp->display_name }}</span>
                     <span class="shrink-0 text-xs text-lamp">{{ $gp->role_label }}</span>
                 </li>
             @endforeach

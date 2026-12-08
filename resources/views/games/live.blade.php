@@ -102,16 +102,27 @@
                         </form>
                     @endif
                     @if ($isHost && $game->isWaiting())
-                        <form method="POST" action="{{ route('games.start', $game) }}" class="flex-1">@csrf
-                            <button class="btn btn-primary w-full" @disabled($game->players->count() < $game->max_players)
-                                    title="{{ $game->players->count() < $game->max_players ? 'Il faut que toutes les places soient prises' : '' }}">
-                                <x-icon name="dice" />Lancer la partie
-                            </button>
-                        </form>
+                        @if ($canStartShort)
+                            <a href="{{ route('games.composition.edit', ['game' => $game, 'lancer' => 1]) }}" class="btn btn-primary flex-1">
+                                <x-icon name="dice" />Lancer avec {{ $game->players->count() }} joueurs
+                            </a>
+                        @else
+                            <form method="POST" action="{{ route('games.start', $game) }}" class="flex-1">@csrf
+                                <button class="btn btn-primary w-full" @disabled($game->players->count() < $game->max_players)
+                                        title="{{ $game->players->count() < $game->max_players ? 'Il faut au moins '.config('loupgarou.min_players').' joueurs' : '' }}">
+                                    <x-icon name="dice" />Lancer la partie
+                                </button>
+                            </form>
+                        @endif
+                        <a href="{{ route('games.composition.edit', $game) }}" class="btn"><x-icon name="pencil" />Modifier les rôles</a>
+                    @endif
+                    @if ($isHost && $game->players->isNotEmpty())
+                        <a href="{{ route('games.players.edit', $game) }}" class="btn btn-sm"><x-icon name="users" />Noms et photos</a>
                     @endif
                     @if ($isHost && $game->isEnded() && ! $nextGame)
                         <form method="POST" action="{{ route('games.relaunch', $game) }}" class="flex-1">@csrf
                             <button class="btn btn-primary w-full"><x-icon name="replay" />Relancer une partie</button>
+                            <button class="btn mt-2 w-full" name="edit_roles" value="1"><x-icon name="pencil" />Relancer en changeant les rôles</button>
                         </form>
                     @endif
                     @if ($me && $game->isWaiting())
@@ -151,7 +162,7 @@
                 @if ($isHost && $game->players->count() < $game->max_players)
                     <h2 class="prompt-title">Il manque {{ $game->max_players - $game->players->count() }} joueur(s)</h2>
                     <p class="prompt-help">
-                        Tu pourras lancer la partie quand les {{ $game->max_players }} maisons seront habitées : les rôles seront alors distribués au hasard.
+                        Attends que les {{ $game->max_players }} maisons soient habitées, ou lance dès {{ config('loupgarou.min_players') }} joueurs en retirant des rôles.
                         @if ($game->auto_master)
                             Ensuite, le site enchaîne tout seul la nuit, le débat et le vote.
                         @else
@@ -160,7 +171,7 @@
                     </p>
                 @elseif ($me)
                     <h2 class="prompt-title">Tu habites la maison n°{{ $me->number }}</h2>
-                    <p class="prompt-help">La partie commence quand toutes les maisons sont prises. Ton rôle te sera donné à ce moment-là.</p>
+                    <p class="prompt-help">La partie commence quand le maître du jeu la lance. Ton rôle te sera donné à ce moment-là.</p>
                 @else
                     <h2 class="prompt-title">Le village se remplit</h2>
                     <p class="prompt-help">Rejoins la partie pour prendre une maison libre.</p>
@@ -191,7 +202,8 @@
             'marks' => $marks,
             'notes' => $player['notes'] ?? false,
             'fireflies' => ($player['fireflies'] ?? false) ? $game->id.'-'.$game->day_number : null,
-            'roleOf' => fn ($p) => $game->isEnded(),
+            // Le rôle d'un mort n'est montré que si la partie l'autorise ; tout est révélé à la fin.
+            'roleOf' => fn ($p) => $game->isEnded() || ($game->reveal_dead_roles && ! $p->is_alive),
         ])
         </div>
 
