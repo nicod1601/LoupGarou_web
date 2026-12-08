@@ -10,11 +10,7 @@ if ! grep -q '^APP_KEY=.' .env; then
     php artisan key:generate --force --no-interaction
 fi
 
-database_file="${DB_DATABASE:-/var/lib/laravel/database.sqlite}"
-mkdir -p "$(dirname "$database_file")"
-touch "$database_file"
-chown -R www-data:www-data /var/lib/laravel storage bootstrap/cache
-chmod 664 "$database_file"
+chown -R www-data:www-data storage bootstrap/cache
 
 php artisan migrate --force --no-interaction
 

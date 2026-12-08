@@ -59,13 +59,14 @@ Docker Compose démarre Laravel avec PHP-FPM, Nginx et un tunnel Cloudflare Quic
 
 ```bash
 cp .env.example .env
+# Remplace DB_PASSWORD par un mot de passe unique avant tout déploiement public.
 docker compose up -d --build
 docker compose logs -f cloudflared
 ```
 
-Au premier démarrage, la clé Laravel est générée dans `.env` et les migrations SQLite sont exécutées. Ouvre l'URL `https://....trycloudflare.com` affichée dans les logs. L'application est aussi disponible localement sur http://localhost:8000.
+Au premier démarrage, la clé Laravel est générée dans `.env` et les migrations PostgreSQL sont exécutées après que la base est prête. Ouvre l'URL `https://....trycloudflare.com` affichée dans les logs. L'application est aussi disponible localement sur http://localhost:8000.
 
-Le lien Quick Tunnel est temporaire et peut changer après un redémarrage. Pour arrêter les conteneurs, lance `docker compose down`. Les données SQLite sont conservées dans un volume Docker.
+Le lien Quick Tunnel est temporaire et peut changer après un redémarrage. Pour arrêter les conteneurs, lance `docker compose down`. Les données PostgreSQL sont conservées dans le volume Docker `postgres-data`.
 
 ## License
 

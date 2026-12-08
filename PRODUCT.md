@@ -29,7 +29,7 @@ A game that keeps the roles secret even when screens are visible: hold-to-see ca
 
 ## Capabilities and Constraints
 
-- Laravel 13, Blade, Tailwind CSS 4, plain JavaScript (Vite), SQLite.
+- Laravel 13, Blade, Tailwind CSS 4, plain JavaScript (Vite), PostgreSQL for Docker deployments.
 - 29 roles described in `config/loupgarou.php` (team, description, illustration, night steps). Five roles are played by voice and are not available with the automatic game master.
 - Phases: waiting room, intro, night (successive steps), day (debate), vote, tie, hunter, dusk, end (recap).
 - Features: notes of suspicion, debate and vote timer, ghost mode, relaunch with the same players, profile statistics, automatic game master (fireflies, rock-paper-scissors).
