@@ -294,7 +294,7 @@ class GameView
                 'votes' => $n,
             ])->values();
             $extra['forced'] = $e->get($game, 'forced_victim');
-            $extra['candidates'] = $game->players->filter(fn (GamePlayer $p) => $p->is_alive && ! $e->isWolf($p))->values();
+            $extra['candidates'] = $game->players->filter(fn (GamePlayer $p) => $p->is_alive)->values();
         }
         if ($step === 'sorciere') {
             $extra['victims'] = $e->victims($game);

@@ -172,7 +172,7 @@ class GameEngine
 
         if ($playerId !== null) {
             $target = $game->players->firstWhere('id', $playerId);
-            if (! $target || ! $target->is_alive || $this->isWolf($target)) {
+            if (! $target || ! $target->is_alive) {
                 return 'Victime invalide.';
             }
         }
@@ -702,7 +702,8 @@ class GameEngine
         $filtered = match ($step) {
             'cupidon' => $alive,
             'salvateur' => $alive->reject(fn (GamePlayer $p) => $p->id === $this->get($game, 'protected')),
-            'loups' => $alive->reject(fn (GamePlayer $p) => $this->isWolf($p)),
+            // Les loups peuvent voter pour n'importe quel joueur vivant, y compris l'un des leurs ou eux-mêmes.
+            'loups' => $alive,
             'grand_mechant_loup' => $alive->reject(fn (GamePlayer $p) => $this->isWolf($p) || $p->id === $this->get($game, 'victim')),
             'loup_blanc' => $alive->filter(fn (GamePlayer $p) => $this->isWolf($p) && $p->id !== $actor->id),
             'joueur_de_flute' => $alive->reject(fn (GamePlayer $p) => $p->id === $actor->id || $p->flag('charmed')),

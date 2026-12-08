@@ -29,6 +29,9 @@ class GameLauncher
             ->shuffle()
             ->values();
 
+        // Même en relance : on mélange aussi l'ordre des joueurs pour une distribution totalement aléatoire.
+        $players = $players->shuffle()->values();
+
         if ($deck->count() !== $players->count()) {
             return 'La composition ne correspond pas au nombre de joueurs : modifie les rôles avant de lancer.';
         }

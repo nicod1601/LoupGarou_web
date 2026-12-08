@@ -187,7 +187,7 @@ class GameController extends Controller
                 $game->roles->map(fn (GameRole $role) => ['role' => $role->role, 'count' => $role->count])->all()
             );
             foreach ($game->players as $player) {
-                GamePlayer::create(['game_id' => $next->id] + $player->only(['user_id', 'number', 'pseudo', 'avatar']));
+                GamePlayer::create(['game_id' => $next->id, 'role' => null, 'is_alive' => true] + $player->only(['user_id', 'number', 'pseudo', 'avatar']));
             }
 
             $game->forceFill(['next_game_id' => $next->id])->save();
