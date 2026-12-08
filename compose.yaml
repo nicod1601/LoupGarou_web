@@ -1,0 +1,43 @@
+services:
+  app:
+    build:
+      context: .
+      target: app
+    container_name: loupgarou-app
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: ${APP_URL:-http://localhost:8000}
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/lib/laravel/database.sqlite
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+    volumes:
+      - ./.env:/var/www/html/.env
+      - laravel-data:/var/lib/laravel
+      - laravel-storage:/var/www/html/storage
+
+  nginx:
+    build:
+      context: .
+      target: nginx
+    container_name: loupgarou-nginx
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8000}:80"
+    depends_on:
+      - app
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: loupgarou-cloudflared
+    restart: unless-stopped
+    depends_on:
+      - nginx
+    command: tunnel --no-autoupdate --loglevel info --url http://nginx:80
+
+volumes:
+  laravel-data:
+  laravel-storage:

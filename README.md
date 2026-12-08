@@ -53,6 +53,20 @@ In order to ensure that the Laravel community is welcoming to all, please review
 
 If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
 
+## Lancer avec Docker
+
+Docker Compose démarre Laravel avec PHP-FPM, Nginx et un tunnel Cloudflare Quick Tunnel. Le lien public temporaire apparaît dans les logs Cloudflare.
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose logs -f cloudflared
+```
+
+Au premier démarrage, la clé Laravel est générée dans `.env` et les migrations SQLite sont exécutées. Ouvre l'URL `https://....trycloudflare.com` affichée dans les logs. L'application est aussi disponible localement sur http://localhost:8000.
+
+Le lien Quick Tunnel est temporaire et peut changer après un redémarrage. Pour arrêter les conteneurs, lance `docker compose down`. Les données SQLite sont conservées dans un volume Docker.
+
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
