@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('title', $game->name)
 @section('wide', true)
+@section('theme-color', '#060807')
 
 @section('content')
 {{-- Tout l'écran est dans games/live : il se met à jour tout seul (voir resources/js/app.js). --}}

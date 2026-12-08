@@ -196,7 +196,7 @@
         </div>
 
         <div class="grid gap-5 xl:grid-cols-2">
-            @include('games._events', ['events' => $events])
+            @include('games._events', ['events' => $events, 'reveal' => $master ? 'log' : ($player['ghost'] ?? false ? 'ghost' : null)])
             @if ($master)
                 @include('games.play._master_roster')
             @elseif ($player && $player['ghost'])

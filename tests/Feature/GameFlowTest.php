@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Game;
+use App\Models\GameEvent;
 use App\Models\GamePlayer;
 use App\Models\User;
 use App\Services\GameEngine;
@@ -588,6 +589,40 @@ class GameFlowTest extends TestCase
         $html = $this->playerHtml(5);
         $this->assertStringNotContainsString('Mode fantôme', $html);
         $this->assertStringNotContainsString('Cupidon', $html);
+    }
+
+    public function test_a_night_action_shows_no_success_banner_that_neighbours_could_see(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'villageois', 'villageois']);
+        $this->asMaster('games.master.night');
+
+        $this->play(2, ['target' => $this->p[1]->id])->assertSessionHasNoErrors()->assertSessionMissing('status');
+        $this->assertStringContainsString('Choix enregistré.', $this->playerHtml(2)); // confirmé dans la consigne
+    }
+
+    public function test_secret_and_private_log_lines_stay_masked_on_screen_during_the_game(): void
+    {
+        $this->startGame(['loup_garou', 'voyante', 'cupidon', 'villageois', 'villageois']);
+        $this->game->forceFill(['ghost_mode' => true])->save();
+        $this->asMaster('games.master.eliminate', ['player_id' => $this->p[4]->id]);
+        GameEvent::create([
+            'game_id' => $this->game->id, 'day_number' => 0, 'visibility' => GameEvent::PLAYER,
+            'game_player_id' => $this->p[5]->id, 'message' => 'Le modèle est mort : tu deviens loup-garou.',
+        ]);
+
+        // Le fantôme : la ligne secrète suit le bouton « Tout voir » du mode fantôme.
+        $ghost = $this->playerHtml(4);
+        $this->assertStringContainsString('data-reveal="ghost" data-revealed="false"', $ghost);
+        $this->assertStringContainsString('Secret du maître, masqué', $ghost);
+
+        // Le maître : un bouton pour afficher les secrets du journal.
+        $master = $this->actingAs($this->master)->getJson(route('games.state', $this->game))->json('html');
+        $this->assertStringContainsString('data-reveal-toggle="log"', $master);
+
+        // L'info privée ne se lit qu'en maintenant sa fiche, et n'est plus en rouge.
+        $private = $this->playerHtml(5);
+        $this->assertStringContainsString('log-private', $private);
+        $this->assertStringContainsString('maintiens ta fiche pour la lire', $private);
     }
 
     public function test_player_is_alerted_only_when_an_action_waits_for_them(): void

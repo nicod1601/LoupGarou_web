@@ -21,8 +21,8 @@
 
         <x-role-icon :role="$me->role" class="role-card-image" :data-hold-secret="$hide" />
         <div class="min-w-0 flex-1" @if ($hide) data-hold-secret @endif>
-            <p class="text-xs text-label">Ton rôle · maison n°{{ $me->number }} · {{ $me->is_alive ? 'en vie' : 'éliminé' }}</p>
             <h2 class="font-display text-[1.7rem] font-bold uppercase leading-none">{{ $me->role_label }}</h2>
+            <p class="mt-1 text-xs text-label">Ton rôle · maison n°{{ $me->number }} · {{ $me->is_alive ? 'en vie' : 'éliminé' }}</p>
             @foreach ($player['status'] as $status)
                 <p class="mt-1 text-xs font-semibold text-lamp">{{ $status }}</p>
             @endforeach

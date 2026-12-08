@@ -536,8 +536,21 @@
     .log-secret {
         @apply text-lamp-soft;
     }
+    /* Info privée du joueur : pas de rouge (lisible de loin), masquée tant qu'il ne maintient pas sa fiche */
     .log-mine {
-        @apply text-mark;
+        @apply text-paper;
+    }
+    .log-masked {
+        @apply min-w-0 italic text-label;
+    }
+    .log-private-mask {
+        display: none;
+    }
+    body:has([data-hold]):not(:has([data-holding])) .log-private {
+        display: none;
+    }
+    body:has([data-hold]):not(:has([data-holding])) .log-private-mask {
+        display: inline;
     }
 
     /* ----- Création de partie ----- */
@@ -650,6 +663,220 @@
     }
 }
 
+/*
+ * Essai « nuit noire » : l'écran de partie seulement (la page qui contient .game).
+ * Une clairière éclairée par la lune au bord d'une forêt de sapins noirs. Le loup ne se montre jamais :
+ * des yeux dans les arbres la nuit, des coups de griffe sur la maison désignée. Pas de sang, pas de gore.
+ * Couleurs : noir teinté sapin, lumière de lune (texte), bougie (maisons éclairées, action principale),
+ * rouge sang réservé à la cible, aux marques des alliés et au danger.
+ */
+@layer components {
+    body:has(.game) {
+        --color-ink: #060807;
+        --color-sheet: #0c100e;
+        --color-sheet-2: #131915;
+        --color-sheet-3: #1a221d;
+        --color-contour: #2b3630;
+        --color-contour-soft: #19211c;
+        --color-paper: #e3e5df;
+        --color-label: #97a59c;
+        --color-lamp: #e39a43;
+        --color-lamp-soft: #f2bf80;
+        --color-lamp-ink: #1d1003;
+        --color-mark: #ec5a4c;
+        --color-mark-deep: #c0352b;
+        --color-ok: #8cc9a0;
+        --color-camp-loups: #ec5a4c;
+        --color-camp-village: #9fb8c8;
+        --color-camp-solo: #b99ad8;
+        background-color: var(--color-ink);
+        background-image: radial-gradient(ellipse 80% 60% at 70% -10%, rgb(205 220 212 / 0.06), transparent 70%);
+        background-size: auto;
+        scrollbar-color: var(--color-contour) var(--color-ink);
+    }
+    body:has(.game) ::selection {
+        background: rgb(192 53 43 / 0.45);
+        color: var(--color-paper);
+    }
+    body:has(.game) > header {
+        @apply border-contour-soft bg-ink/92;
+    }
+
+    /* Panneaux : ardoise noire, un seul filet, ombre profonde */
+    body:has(.game) .panel {
+        @apply rounded-[4px] border-contour-soft;
+        background: linear-gradient(180deg, #0e1311, #0a0d0b);
+        box-shadow:
+            inset 0 1px 0 rgb(227 229 223 / 0.04),
+            0 26px 50px -30px rgb(0 0 0 / 0.95);
+    }
+    body:has(.game) .panel-active {
+        border-color: color-mix(in oklab, var(--color-lamp) 55%, transparent);
+        background: linear-gradient(180deg, #15130d, #0b0d0a 60%);
+    }
+
+    /* Lettrage : capitales étroites, espacées, couleur de lune */
+    body:has(.game) .cartouche-name {
+        @apply text-[2.1rem] tracking-[0.05em];
+    }
+    body:has(.game) .prompt-title {
+        @apply tracking-[0.03em];
+    }
+    body:has(.game) .section-title {
+        @apply tracking-[0.1em];
+    }
+
+    body:has(.game) .btn {
+        @apply rounded-[3px] tracking-[0.07em];
+    }
+    body:has(.game) .btn-primary {
+        box-shadow: 0 10px 24px -12px rgb(227 154 67 / 0.6);
+    }
+    body:has(.game) .badge {
+        @apply rounded-[3px] bg-transparent;
+    }
+
+    /* La carte : clairière, sapins, lune, brume */
+    body:has(.game) .map {
+        --map-ground: #050706;
+        --map-clearing: #18211c;
+        --map-forest: #020302;
+        --map-forest-edge: #0d1511;
+        --map-river: #0f181a;
+        --map-road: #222c26;
+        --map-label: #8d9b92;
+        --map-moon: #e4ebe4;
+        --map-fog: #8fa198;
+        --map-eyes: #e8b04a;
+        --lamp-glow: 0.5;
+        @apply rounded-[4px] border-contour-soft;
+        box-shadow: 0 30px 70px -36px rgb(0 0 0 / 1);
+    }
+    /* Le jour : matin gris et froid, la lune pâlit, la brume monte */
+    body:has(.game) .map:not([data-phase='night']):not([data-phase='intro']):not([data-phase='dusk']) {
+        --map-ground: #121815;
+        --map-clearing: #39443e;
+        --map-forest: #070b09;
+        --map-forest-edge: #1a241f;
+        --map-river: #1d2a2c;
+        --map-road: #36423b;
+        --map-label: #a7b3ab;
+        --map-moon: #b9c4bd;
+        --map-fog: #b7c4bc;
+        --lamp-glow: 0.16;
+    }
+    body:has(.game) .map:not([data-phase='night']):not([data-phase='intro']):not([data-phase='dusk']) .map-moon {
+        opacity: 0.22;
+    }
+    .map-moon,
+    .map-eyes,
+    .map-fog {
+        transition: opacity 1.6s var(--ease-out-expo);
+    }
+    .map-fog {
+        opacity: 0.5;
+    }
+    body:has(.game) .map:not([data-phase='night']):not([data-phase='intro']):not([data-phase='dusk']) .map-fog {
+        opacity: 0.32;
+    }
+    .map-eyes {
+        opacity: 0;
+    }
+    .map[data-phase='night'] .map-eyes {
+        opacity: 1;
+        transition-delay: 1.8s;
+    }
+    .map-eyes > g {
+        transform-box: fill-box;
+        transform-origin: center;
+    }
+    body:has(.game) .map-place {
+        @apply rounded-[3px] bg-ink/70 tracking-[0.2em];
+    }
+    body:has(.game) .map-scale {
+        @apply bottom-4 left-5 text-[0.8rem] tracking-[0.12em];
+    }
+
+    /* Les maisons : une fenêtre à la bougie tant que l'habitant vit */
+    body:has(.game) .house-plot {
+        @apply rounded-[4px];
+        box-shadow:
+            0 0 0 4px rgb(6 8 7 / 0.9),
+            0 0 38px 4px rgb(227 154 67 / var(--lamp-glow));
+    }
+    body:has(.game) .house-dead .house-plot {
+        @apply border-contour bg-ink;
+        box-shadow: 0 0 0 4px rgb(6 8 7 / 0.9);
+    }
+    body:has(.game) .house-name,
+    body:has(.game) .house-role {
+        @apply rounded-[2px] bg-ink/80;
+    }
+
+    /* Maison sans photo : la fenêtre brille à la bougie, s'éteint à la mort de l'habitant */
+    .house-cottage {
+        @apply size-full rounded-[3px];
+        color: #141b17;
+        background: linear-gradient(180deg, #0a0e0c, #111814);
+    }
+    .house-window {
+        fill: var(--color-lamp);
+    }
+    .house-dead .house-window {
+        fill: var(--color-contour-soft);
+    }
+    .house-dead .house-cottage {
+        @apply opacity-60;
+    }
+
+    /* Lisières dessinées à part pour les cartes en portrait (téléphone) */
+    .map-edge {
+        @apply pointer-events-none absolute inset-y-0 -z-10 hidden h-full w-[24%];
+    }
+    .map-edge-left {
+        @apply left-0;
+    }
+    .map-edge-right {
+        @apply right-0;
+    }
+    @media (max-width: 39.99rem) {
+        .map-edge {
+            @apply block;
+        }
+    }
+
+    /* Coups de griffe sur la maison désignée : trois entailles rouges, tracées de haut en bas */
+    body:has(.game) .house-mark {
+        @apply -inset-3 size-[calc(100%+1.5rem)];
+        stroke-dasharray: none;
+        stroke-dashoffset: 0;
+        clip-path: inset(0 0 100% 0);
+        filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.8));
+    }
+    body:has(.game) .house-pick:has(input:checked) .house-mark,
+    body:has(.game) .house[data-marked] .house-mark {
+        clip-path: inset(0 0 0 0);
+        transition:
+            opacity 0.12s,
+            clip-path 0.38s var(--ease-out-expo);
+    }
+    body:has(.game) .house-pick:has(input:checked) .house-plot {
+        border-color: var(--color-mark-deep);
+    }
+    body:has(.game) .choice[data-filled='true'] {
+        border-color: var(--color-mark-deep);
+    }
+
+    /* Lucioles : petites flammes de bougie dans la forêt */
+    body:has(.game) .firefly {
+        background: radial-gradient(circle, #fff3d6 0 13%, rgb(242 191 128 / 0.55) 30%, transparent 68%);
+    }
+
+    body:has(.game) .timer-bar > span {
+        background-image: none;
+    }
+}
+
 @media (prefers-reduced-motion: no-preference) {
     /* La nuit tombe : les lampes s'allument une à une. */
     .map[data-nightfall][data-phase='night'] .house:not(.house-dead) .house-plot {
@@ -658,6 +885,49 @@
     }
     .reveal-in {
         animation: rise 0.6s var(--ease-out-expo) both;
+    }
+    /* La nuit, les yeux clignent dans les arbres ; la brume dérive lentement. */
+    .map[data-phase='night'] .map-eyes > g {
+        animation: blink 7s var(--d, 0s) infinite;
+    }
+    .house:not(.house-dead) .house-window {
+        animation: candle 3.2s ease-in-out calc(var(--i, 0) * -0.7s) infinite alternate;
+    }
+    .map-fog > ellipse {
+        animation: fog-drift 26s ease-in-out infinite alternate;
+    }
+    .map-fog > ellipse:nth-child(2) {
+        animation-duration: 34s;
+        animation-direction: alternate-reverse;
+    }
+}
+
+@keyframes blink {
+    0%,
+    46%,
+    52%,
+    100% {
+        scale: 1 1;
+    }
+    49% {
+        scale: 1 0.1;
+    }
+}
+@keyframes candle {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    40% {
+        opacity: 0.82;
+    }
+    70% {
+        opacity: 0.94;
+    }
+}
+@keyframes fog-drift {
+    to {
+        translate: 70px 0;
     }
 }
 

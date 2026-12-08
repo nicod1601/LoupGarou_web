@@ -31,8 +31,8 @@
     <section class="panel panel-active">
         @if ($step)
             {{-- Nuit : un rôle est réveillé --}}
-            <p class="font-display text-sm font-semibold uppercase tracking-[0.05em] text-label">Étape {{ $step['number'] }} / {{ $step['total'] }}</p>
             <h2 class="prompt-title">{{ $step['def']['name'] }}</h2>
+            <p class="tabular mt-1 text-sm text-label">Étape {{ $step['number'] }} sur {{ $step['total'] }}</p>
             <p class="mt-3 rounded-[5px] bg-ink/70 px-3 py-2.5 text-base italic leading-snug">« {{ $step['def']['wake'] }} »</p>
 
             <ul class="mt-4 space-y-2">

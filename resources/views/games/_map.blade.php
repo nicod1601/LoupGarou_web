@@ -1,5 +1,5 @@
 {{--
-    La carte du village : chaque joueur est une maison numérotée, éclairée tant qu'il vit.
+    La carte du village, une clairière dans la forêt : chaque joueur est une maison numérotée, éclairée tant qu'il vit.
     Variables :
       $seats      places (GamePlayer ou numéro de place libre)
       $phase      phase affichée (waiting, intro, night, day, vote, tie, hunter, dusk, ended)
@@ -26,6 +26,7 @@
     $notes ??= false;
     $fireflies ??= null;
     $roleOf ??= fn ($p) => false;
+    $defaultAvatar = asset('images/default-avatar.svg');
     $count = $seats->count();
     $double = $count > 14;
     $small = $count > 10;
@@ -43,62 +44,127 @@
 @endphp
 <section class="map" data-phase="{{ $phase }}" aria-label="Carte du village"
          @if ($fireflies) data-fireflies="{{ $fireflies }}" data-firefly-area @endif>
-    {{-- Le terrain : prés, forêts, rivière, courbes de niveau et chemins vers la place. --}}
+    {{-- Le terrain : une clairière éclairée par la lune, cernée de sapins noirs. Des yeux s'ouvrent dans les arbres la nuit. --}}
+    @php
+        // Sapins placés « au hasard » mais toujours au même endroit (pas de saut à chaque rafraîchissement).
+        $seed = 11;
+        $rand = function () use (&$seed): float {
+            $seed = ($seed * 9301 + 49297) % 233280;
+
+            return $seed / 233280;
+        };
+        $pine = function (float $x, float $y, float $h): string {
+            $w = $h * 0.46;
+            $p = fn (float $dx, float $dy) => round($x + $dx * $w, 1).' '.round($y - $dy * $h, 1);
+
+            return 'M'.$p(0, 1).'L'.$p(.3, .66).'L'.$p(.17, .66).'L'.$p(.42, .34).'L'.$p(.25, .34).'L'.$p(.5, .04)
+                .'L'.$p(.06, .04).'L'.$p(.06, -.06).'L'.$p(-.06, -.06).'L'.$p(-.06, .04).'L'.$p(-.5, .04)
+                .'L'.$p(-.25, .34).'L'.$p(-.42, .34).'L'.$p(-.17, .66).'L'.$p(-.3, .66).'Z';
+        };
+        $rows = ['back' => [], 'front' => []];
+        foreach (['back' => [0.72, -34], 'front' => [1, 0]] as $depth => [$scale, $lift]) {
+            for ($x = -30; $x <= 1030; $x += 30 + $rand() * 16) {
+                $rows[$depth][] = $pine($x, 100 + $lift * .3 + $rand() * 10, (48 + $rand() * 46) * $scale);
+                $rows[$depth][] = $pine($x + 12, 712 + $lift * .6 - $rand() * 26, (100 + $rand() * 80) * $scale);
+            }
+            for ($y = 90; $y <= 700; $y += 34 + $rand() * 18) {
+                $edge = 1 - min(1, abs($y - 380) / 330); // moins de sapins au milieu des côtés, là où sont les maisons
+                $rows[$depth][] = $pine(-20 + $rand() * (140 - 80 * $edge), $y, (90 + $rand() * 60) * $scale);
+                $rows[$depth][] = $pine(1020 - $rand() * (140 - 80 * $edge), $y + 10, (90 + $rand() * 60) * $scale);
+            }
+        }
+        // Lisières gauche et droite, dessinées à part : sur une carte en portrait (téléphone), le terrain est rogné sur les côtés.
+        $edges = ['left' => ['back' => [], 'front' => []], 'right' => ['back' => [], 'front' => []]];
+        foreach (['back' => [0.75, 26], 'front' => [1, 0]] as $depth => [$scale, $inset]) {
+            for ($y = 120; $y <= 740; $y += 30 + $rand() * 16) {
+                $x = -10 + $inset + $rand() * 70;
+                $edges['left'][$depth][] = $pine($x, $y, (80 + $rand() * 60) * $scale);
+                $edges['right'][$depth][] = $pine(180 - $x - $rand() * 10, $y + 14, (80 + $rand() * 60) * $scale);
+            }
+        }
+    @endphp
     <svg class="map-terrain" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <rect width="1000" height="700" fill="var(--map-ground)"/>
-        <path d="M0 0h1000v700H0z" fill="var(--map-meadow)" opacity=".5"/>
-        <g fill="var(--map-forest)" stroke="var(--map-forest-edge)" stroke-width="2">
-            <path d="M-10-10h330c-20 40 10 70-30 110-30 30-90 10-120 50-30 40-60 60-110 40-40-16-50 10-70 20z"/>
-            <path d="M1010 470c-60-10-90 30-140 40s-70 60-60 110 30 70 10 90h190z"/>
-            <path d="M700-10h310v150c-40 20-70-20-120 0s-60 50-110 30-60-60-60-100 0-50-20-80z"/>
-            <path d="M-10 520c50-20 80 20 120 10s40 60 90 80 50 70 40 100H-10z"/>
+        <defs>
+            <radialGradient id="map-clearing" cx="50%" cy="54%" r="55%">
+                <stop offset="0" style="stop-color: var(--map-clearing)"/>
+                <stop offset="1" style="stop-color: var(--map-ground)"/>
+            </radialGradient>
+            <radialGradient id="map-halo">
+                <stop offset="0" style="stop-color: var(--map-moon)" stop-opacity=".32"/>
+                <stop offset=".35" style="stop-color: var(--map-moon)" stop-opacity=".09"/>
+                <stop offset="1" style="stop-color: var(--map-moon)" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="map-fog">
+                <stop offset="0" style="stop-color: var(--map-fog)" stop-opacity=".5"/>
+                <stop offset="1" style="stop-color: var(--map-fog)" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="map-floor" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" style="stop-color: var(--map-forest)"/>
+                <stop offset=".35" style="stop-color: var(--map-forest)" stop-opacity=".85"/>
+                <stop offset="1" style="stop-color: var(--map-forest)" stop-opacity="0"/>
+            </linearGradient>
+            <radialGradient id="map-vignette" cx="50%" cy="52%" r="72%">
+                <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+                <stop offset="1" stop-color="#000" stop-opacity=".78"/>
+            </radialGradient>
+        </defs>
+        <rect width="1000" height="700" fill="url(#map-clearing)"/>
+
+        {{-- La lune et son halo --}}
+        <g class="map-moon">
+            <circle cx="700" cy="50" r="230" fill="url(#map-halo)"/>
+            <circle cx="700" cy="50" r="28" fill="var(--map-moon)"/>
+            <g fill="var(--map-ground)" opacity=".14">
+                <circle cx="691" cy="43" r="6.5"/><circle cx="711" cy="57" r="4.2"/><circle cx="696" cy="63" r="2.8"/>
+            </g>
         </g>
-        <g fill="none" stroke="var(--map-forest-edge)" stroke-width="1.2" opacity=".55">
-            @foreach ([[60, 40], [130, 70], [210, 30], [90, 120], [780, 40], [860, 80], [930, 30], [900, 560], [960, 620], [60, 600], [120, 660]] as [$tx, $ty])
-                <path d="M{{ $tx }} {{ $ty + 9 }}l7-14 7 14z"/>
+
+        {{-- Rivière (un reflet de lune court dessus) et chemins vers la place --}}
+        <path d="M-20 430c90-30 150 10 230-10s120-90 220-80 150 70 250 60 160-90 340-70" fill="none" stroke="var(--map-river)" stroke-width="18" stroke-linecap="round"/>
+        <path d="M-20 430c90-30 150 10 230-10s120-90 220-80 150 70 250 60 160-90 340-70" fill="none" stroke="var(--map-moon)" stroke-width="1.6" stroke-dasharray="3 26 9 40" opacity=".35"/>
+        <g fill="none" stroke="var(--map-road)" stroke-width="6" stroke-linecap="round">
+            <path d="M500 380 500 -10M500 380 1010 300M500 380 -10 330M500 380 320 710M500 380 720 710"/>
+        </g>
+        <ellipse cx="500" cy="380" rx="80" ry="56" fill="var(--map-clearing)" stroke="var(--map-road)" stroke-width="4"/>
+        <circle cx="500" cy="380" r="10" fill="var(--map-ground)" stroke="var(--map-label)" stroke-width="2"/>
+        <text x="500" y="414" text-anchor="middle" fill="var(--map-label)" font-size="13" letter-spacing="4" style="font-family: var(--font-display); text-transform: uppercase">Place</text>
+
+        {{-- La forêt : un rang lointain éclairé par la lune, puis les sapins noirs au premier plan --}}
+        <path class="map-pines-back" d="{{ implode('', $rows['back']) }}" fill="var(--map-forest-edge)"/>
+        {{-- Le sous-bois au pied des sapins du fond : ils ont un sol où se tenir --}}
+        <rect x="-10" y="90" width="1020" height="80" fill="url(#map-floor)"/>
+        <path d="{{ implode('', $rows['front']) }}" fill="var(--map-forest)"/>
+
+        {{-- Des yeux dans les arbres (la nuit seulement) --}}
+        <g class="map-eyes" fill="var(--map-eyes)">
+            @foreach ([[92, 236, 0], [928, 520, 2.6], [212, 650, 5.1], [858, 150, 1.4], [300, 58, 3.8], [60, 560, 6.3]] as [$ex, $ey, $delay])
+                <g style="--d: {{ $delay }}s">
+                    <ellipse cx="{{ $ex }}" cy="{{ $ey }}" rx="4.2" ry="2.2" transform="rotate(8 {{ $ex }} {{ $ey }})"/>
+                    <ellipse cx="{{ $ex + 14 }}" cy="{{ $ey + 1 }}" rx="4.2" ry="2.2" transform="rotate(-8 {{ $ex + 14 }} {{ $ey + 1 }})"/>
+                </g>
             @endforeach
         </g>
-        <path d="M-20 420c90-30 150 10 230-10s120-90 220-80 150 70 250 60 160-90 340-70" fill="none" stroke="var(--map-river)" stroke-width="16" stroke-linecap="round" opacity=".75"/>
-        <path d="M-20 420c90-30 150 10 230-10s120-90 220-80 150 70 250 60 160-90 340-70" fill="none" stroke="var(--map-ground)" stroke-width="3" stroke-dasharray="2 18" opacity=".5"/>
-        <g fill="none" stroke="var(--map-contour)" stroke-width="1.2">
-            <path d="M560 160c80-40 200-20 230 40s-30 120-120 120-170-30-170-80 20-60 60-80z"/>
-            <path d="M590 178c60-28 150-14 172 30s-22 88-90 88-126-22-126-58 14-44 44-60z"/>
-            <path d="M620 196c40-18 100-10 114 20s-14 58-60 58-84-14-84-38 10-30 30-40z"/>
-            <path d="M120 250c60-50 180-60 220-10s-10 100-90 110-160-50-130-100z"/>
-            <path d="M150 262c40-32 120-40 146-8s-6 66-60 72-106-32-86-64z"/>
-            <path d="M380 600c60-40 170-40 210 0s-20 90-110 90-150-50-100-90z"/>
+
+        {{-- Brume basse --}}
+        <g class="map-fog">
+            <ellipse cx="260" cy="560" rx="420" ry="90" fill="url(#map-fog)"/>
+            <ellipse cx="760" cy="470" rx="380" ry="70" fill="url(#map-fog)"/>
+            <ellipse cx="480" cy="660" rx="520" ry="80" fill="url(#map-fog)"/>
         </g>
-        {{-- Champs hachurés et bâtiments isolés : la matière d'une vraie carte. --}}
-        <defs>
-            <pattern id="map-field" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-                <path d="M0 0v8" stroke="var(--map-contour)" stroke-width="1.4"/>
-            </pattern>
-        </defs>
-        <g fill="url(#map-field)" stroke="var(--map-contour)" stroke-width="1.2">
-            <path d="M340 70h120l-10 120H330z"/><path d="M560 470l130-20 30 110-140 20z"/><path d="M180 470l110 10-20 90-110-20z"/><path d="M760 200l130 10-10 70-120-10z"/>
-        </g>
-        <g fill="var(--map-contour)">
-            <rect x="472" y="210" width="14" height="10"/><rect x="520" y="226" width="10" height="14"/><rect x="300" y="352" width="12" height="9"/><rect x="684" y="330" width="14" height="10"/>
-            <rect x="430" y="560" width="10" height="13"/><rect x="600" y="600" width="13" height="10"/><rect x="852" y="300" width="12" height="12"/><rect x="128" y="320" width="13" height="10"/>
-        </g>
-        <g fill="none" stroke="var(--map-road)" stroke-width="5" stroke-linecap="round">
-            <path d="M500 370 500 -10M500 370 1010 300M500 370 -10 330M500 370 320 710M500 370 720 710"/>
-        </g>
-        <g fill="none" stroke="var(--map-ground)" stroke-width="1.4" stroke-dasharray="6 7" opacity=".7">
-            <path d="M500 370 500 -10M500 370 1010 300M500 370 -10 330M500 370 320 710M500 370 720 710"/>
-        </g>
-        <ellipse cx="500" cy="370" rx="78" ry="56" fill="var(--map-ground)" stroke="var(--map-road)" stroke-width="4"/>
-        <circle cx="500" cy="370" r="9" fill="none" stroke="var(--map-label)" stroke-width="2"/>
-        <text x="500" y="404" text-anchor="middle" fill="var(--map-label)" font-size="14" letter-spacing="3" style="font-family: var(--font-display); text-transform: uppercase">Place</text>
-        <text x="120" y="472" fill="var(--map-river)" font-size="17" font-style="italic" style="font-family: Georgia, serif">la Rivière</text>
-        <text x="790" y="58" fill="var(--map-label)" font-size="15" letter-spacing="4" opacity=".8" style="font-family: var(--font-display)">BOIS NOIR</text>
-        <text x="70" y="575" fill="var(--map-label)" font-size="15" letter-spacing="4" opacity=".8" style="font-family: var(--font-display)">LES COMBES</text>
-        {{-- Rose des vents --}}
-        <g transform="translate(940 380)" fill="none" stroke="var(--map-label)" stroke-width="1.4" opacity=".75">
-            <circle r="22"/><path d="M0-34 6 0 0 34-6 0z" fill="var(--map-label)" fill-opacity=".35"/><path d="M-34 0h68"/>
-            <text y="-40" text-anchor="middle" fill="var(--map-label)" stroke="none" font-size="13" style="font-family: var(--font-display)">N</text>
-        </g>
+
+        <rect width="1000" height="700" fill="url(#map-vignette)"/>
     </svg>
+    @foreach (['left' => ['xMinYMid', 70, 430], 'right' => ['xMaxYMid', 92, 452]] as $side => [$align, $ex, $ey])
+        <svg class="map-edge map-edge-{{ $side }}" viewBox="0 0 180 700" preserveAspectRatio="{{ $align }} slice" aria-hidden="true">
+            <path d="{{ implode('', $edges[$side]['back']) }}" fill="var(--map-forest-edge)"/>
+            <path d="{{ implode('', $edges[$side]['front']) }}" fill="var(--map-forest)"/>
+            <g class="map-eyes" fill="var(--map-eyes)">
+                <g style="--d: {{ $side === 'left' ? 1.1 : 4.4 }}s">
+                    <ellipse cx="{{ $ex }}" cy="{{ $ey }}" rx="4.2" ry="2.2"/><ellipse cx="{{ $ex + 14 }}" cy="{{ $ey + 1 }}" rx="4.2" ry="2.2"/>
+                </g>
+            </g>
+        </svg>
+    @endforeach
 
     <div class="map-overlay">
         <p class="map-place">{{ $inscription }}</p>
@@ -126,15 +192,27 @@
                 @endif
                 <span class="house-plot">
                     <span class="house-number">{{ $seat->number }}</span>
-                    <img src="{{ $seat->user->avatar_url }}" alt="Avatar de {{ $seat->user->pseudo }}">
+                    @if ($seat->user->avatar_url === $defaultAvatar)
+                        {{-- Sans photo : la maison elle-même, fenêtre à la bougie (éteinte si l'habitant est mort). --}}
+                        <svg class="house-cottage" viewBox="0 0 48 48" role="img" aria-label="Maison de {{ $seat->user->pseudo }}">
+                            <path d="M9 23 24 10l15 13v17H9z" fill="currentColor"/>
+                            <path d="M6 24 24 8.5 42 24" fill="none" stroke="var(--color-contour)" stroke-width="2" stroke-linejoin="round"/>
+                            <path d="M31 13v-4h4v7.5" fill="currentColor"/>
+                            <rect class="house-window" x="19" y="25" width="10" height="9" rx=".8"/>
+                            <path d="M24 25v9M19 29.5h10" stroke="currentColor" stroke-width="1.4"/>
+                        </svg>
+                    @else
+                        <img src="{{ $seat->user->avatar_url }}" alt="Avatar de {{ $seat->user->pseudo }}">
+                    @endif
                     @unless ($seat->is_alive)
                         <x-icon name="grave" class="house-dead-sign" />
                     @endunless
                     @if (isset($marks[$seat->id]))
                         <span class="house-ticks" title="{{ $marks[$seat->id] }} marque(s)">{{ $marks[$seat->id] }}</span>
                     @endif
-                    <svg class="house-mark" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
-                        <path d="M52 5c27-1 44 19 43 44-1 27-20 46-46 45C22 93 4 73 6 47 8 22 27 7 58 9"/>
+                    <svg class="house-mark" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+                        {{-- Trois coups de griffe --}}
+                        <path d="M12 12Q38 36 50 84Q30 52 12 12Z"/><path d="M29 3Q63 30 75 95Q44 50 29 3Z"/><path d="M53 13Q79 36 89 74Q69 48 53 13Z"/>
                     </svg>
                     @if ($notes && $seat->is_alive && ! $isMe)
                         <button type="button" class="seat-note" data-note-for="{{ $seat->id }}" data-empty="true"
@@ -159,7 +237,7 @@
         @endif
     @endforeach
 
-    <div class="map-scale"><span></span><span>{{ $count }} maisons</span></div>
+    <p class="map-scale tabular">{{ $count }} maisons</p>
     @if ($fireflies)
         <p class="firefly-score"><x-icon name="firefly" class="size-4" /><span data-firefly-score>0</span> luciole(s)</p>
     @endif
