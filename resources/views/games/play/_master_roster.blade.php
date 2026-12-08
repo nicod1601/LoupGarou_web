@@ -16,7 +16,7 @@
                 <span data-secret><x-role-icon :role="$p->role" class="size-9" /></span>
                 <span data-mask><x-role-icon role="inconnu" class="size-9 opacity-50 grayscale" /></span>
                 <div class="min-w-0 flex-1">
-                    <p @class(['truncate text-sm font-semibold', 'line-through' => ! $p->is_alive])>{{ $p->user->pseudo }}</p>
+                    <p @class(['truncate text-sm font-semibold', 'line-through' => ! $p->is_alive])>{{ $p->display_name }}</p>
                     <p data-secret class="text-xs text-lamp">{{ $p->role_label }}
                         @foreach ($row['tags'] as $tag)
                             <span class="ml-1 inline-flex items-center gap-1 align-middle text-label"><x-role-icon :role="$tag['role']" class="size-4" />{{ $tag['label'] }}</span>
@@ -26,13 +26,13 @@
                 </div>
                 <div class="flex items-center gap-2">
                     @if ($game->table_mode)
-                        <button type="button" class="btn btn-sm peek" data-reveal-peek="p{{ $p->id }}" aria-pressed="false" aria-label="Maintenir pour voir le rôle de {{ $p->user->pseudo }}"><x-icon name="eye" />Voir</button>
+                        <button type="button" class="btn btn-sm peek" data-reveal-peek="p{{ $p->id }}" aria-pressed="false" aria-label="Maintenir pour voir le rôle de {{ $p->display_name }}"><x-icon name="eye" />Voir</button>
                     @else
                         <button type="button" class="btn btn-sm" data-reveal-toggle="p{{ $p->id }}" data-show="Voir" data-hide="Masquer" aria-pressed="false">Voir</button>
                     @endif
                     @if ($game->isOngoing())
                         @if ($p->is_alive)
-                            <form method="POST" action="{{ route('games.master.eliminate', $game) }}" onsubmit="return confirm('Éliminer {{ $p->user->pseudo }} ?')">@csrf
+                            <form method="POST" action="{{ route('games.master.eliminate', $game) }}" onsubmit="return confirm('Éliminer {{ $p->display_name }} ?')">@csrf
                                 <input type="hidden" name="player_id" value="{{ $p->id }}">
                                 <button class="btn btn-danger btn-sm">Éliminer</button>
                             </form>
@@ -48,7 +48,7 @@
         @endforeach
     </ul>
     <p class="mt-3 text-xs text-label">
-        Rôles gérés à la voix (pas d'écran dédié) : petite fille, servante dévouée, juge bègue, chevalier à l'épée rouillée, comédien.
+        Rôles gérés à la voix (pas d'écran dédié) : petite fille, servante dévouée, juge bègue, chevalier à l'épée rouillée.
         Utilise « Éliminer / Ressusciter » pour appliquer leurs effets.
     </p>
 </section>

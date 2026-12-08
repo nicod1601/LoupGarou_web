@@ -35,6 +35,8 @@ class GameView
             'me' => $me,
             'rolesConfig' => config('loupgarou.roles'),
             'canJoin' => $game->isWaiting() && ! $me && ! $isMaster && ! $game->isFull(),
+            // L'hôte peut lancer sans que la table soit complète, en retirant des rôles.
+            'canStartShort' => $game->isWaiting() && ! $game->isFull() && $game->players->count() >= config('loupgarou.min_players'),
             'canDelete' => $isMaster || $user->id === $game->creator_id || $user->isAdmin(),
             'seats' => collect(range(1, $game->max_players))
                 ->map(fn (int $n) => $game->players->firstWhere('number', $n) ?? $n),
@@ -298,6 +300,9 @@ class GameView
             $extra['victims'] = $e->victims($game);
             $extra['potions'] = $e->get($game, 'witch');
         }
+        if ($step === 'comedien') {
+            $extra['note'] = 'Cartes restantes : '.($this->roleNames($e->get($game, 'comedian_cards', [])) ?: 'aucune').'.';
+        }
         if ($step === 'renard' || $step === 'voyante') {
             $extra['note'] = 'Le résultat est donné directement au joueur sur son téléphone.';
         }
@@ -317,6 +322,18 @@ class GameView
         ];
     }
 
+    /** @param array<int, string> $roles */
+    private function roleNames(array $roles): string
+    {
+        return collect($roles)->map(fn (string $role) => config("loupgarou.roles.$role.label"))->implode(', ');
+    }
+
+    /** « n°1 Ana, n°2 Bob et n°3 Cléo » */
+    private function names(Game $game, array $ids): string
+    {
+        return collect($ids)->map(fn (int $id) => $this->engine->label($game, $id))->join(', ', ' et ');
+    }
+
     private function describe(Game $game, string $step, GameAction $action): string
     {
         $e = $this->engine;
@@ -329,9 +346,10 @@ class GameView
 
         return match ($kind) {
             'pick_one', 'wolves' => '→ '.$e->label($game, $action->target_id)
-                .($step === 'voyante' ? ' (voit : '.config('loupgarou.roles.'.$action->data['role'].'.label').')' : '')
-                .($step === 'renard' ? ($action->data['wolf'] ? ' (il y a un loup)' : ' (aucun loup)') : ''),
-            'pick_two' => '→ '.$e->label($game, $action->target_id).' et '.$e->label($game, $action->target2_id),
+                .($step === 'voyante' ? ' (voit : '.config('loupgarou.roles.'.$action->data['role'].'.label').')' : ''),
+            'pick_two' => '→ '.$this->names($game, array_filter([$action->target_id, $action->target2_id])),
+            'pick_three' => '→ '.$this->names($game, $action->data['targets']).($action->data['wolf'] ? ' (il y a un loup)' : ' (aucun loup)'),
+            'role_card' => 'joue : '.config('loupgarou.roles.'.$action->data['card'].'.label'),
             'camp' => 'choisit : '.$action->data['camp'],
             'infect' => ($action->data['infect'] ?? false) ? 'infecte la victime' : "n'infecte pas",
             'witch' => collect([
@@ -435,6 +453,9 @@ class GameView
         if ($players->contains('role', 'infect_pere_des_loups')) {
             $notes[] = ['role' => 'infect_pere_des_loups', 'text' => "Pouvoir d'infection : ".($e->get($game, 'infect_used') ? 'déjà utilisé.' : 'encore disponible.')];
         }
+        if ($players->contains('role', 'comedien')) {
+            $notes[] = ['role' => 'comedien', 'text' => 'Cartes restantes : '.($this->roleNames($e->get($game, 'comedian_cards', [])) ?: 'aucune').'.'];
+        }
         if ($e->get($game, 'powers_lost')) {
             $notes[] = ['role' => 'ancien', 'text' => "L'ancien est mort par le vote : les villageois ont perdu leurs pouvoirs."];
         }
@@ -484,7 +505,7 @@ class GameView
      */
     private function attention(Game $game, GamePlayer $me, array $prompt): ?array
     {
-        if (! in_array($prompt['type'], ['target', 'camp', 'infect', 'witch', 'duel'], true)) {
+        if (! in_array($prompt['type'], ['target', 'camp', 'infect', 'witch', 'cards', 'duel'], true)) {
             return null;
         }
 
@@ -639,25 +660,34 @@ class GameView
             case 'pick_one':
             case 'wolves':
             case 'pick_two':
+            case 'pick_three':
                 $result = null;
                 if ($mine && $step === 'voyante') {
                     $result = $e->label($game, $mine->target_id).' est '.config('loupgarou.roles.'.$mine->data['role'].'.label').'.';
                 } elseif ($mine && $step === 'renard') {
                     $result = $mine->data['wolf']
-                        ? 'Il y a au moins un loup-garou parmi ce joueur et ses voisins.'
-                        : 'Aucun loup-garou dans ce groupe : tu perds ton pouvoir.';
+                        ? 'Il y a au moins un loup-garou parmi ces trois joueurs.'
+                        : 'Aucun loup-garou parmi eux : tu perds ton pouvoir.';
                 }
 
                 return $base + [
                     'type' => 'target', 'action' => 'night',
-                    'max' => $kind === 'pick_two' ? min(2, $e->options($game, $step, $me)->count()) : 1,
+                    'max' => min($e->picksFor($kind), $e->options($game, $step, $me)->count()),
                     'options' => $e->options($game, $step, $me),
-                    'selected' => $mine ? array_filter([$mine->target_id, $mine->target2_id]) : [],
+                    'selected' => $mine ? ($mine->data['targets'] ?? array_filter([$mine->target_id, $mine->target2_id])) : [],
                     'submitted' => $mine !== null,
                     'result' => $result,
                     'allies' => $kind === 'wolves' ? $this->wolfPicks($game, $me) : null,
                     'marks' => $kind === 'wolves' ? $this->wolfMarks($game, $me) : [],
                     'button' => $kind === 'wolves' ? 'Dévorer' : 'Valider',
+                ];
+
+            case 'role_card':
+                return $base + [
+                    'type' => 'cards',
+                    'cards' => $e->get($game, 'comedian_cards', []),
+                    'selected' => $mine?->data['card'] ?? null,
+                    'submitted' => $mine !== null,
                 ];
 
             case 'camp':
@@ -759,7 +789,7 @@ class GameView
         $lovers = $e->get($game, 'lovers', []);
         if (in_array($me->id, $lovers, true) && ! $table) {
             $partner = collect($lovers)->first(fn ($id) => $id !== $me->id);
-            $lines[] = ['role' => 'cupidon', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi.'];
+            $lines[] = ['role' => 'cupidon', 'text' => 'Tu es amoureux de '.$e->label($game, $partner).'. Si l\'un de vous meurt, l\'autre aussi. Votre couple passe avant votre camp : restez les deux derniers pour gagner.'];
         }
 
         if (in_array($me->role, ['freres', 'soeurs'], true) && $started) {
@@ -779,6 +809,9 @@ class GameView
         if ($me->flag('no_vote')) {
             $lines[] = ['icon' => 'lock', 'text' => 'Tu as été démasqué : tu es toujours en vie mais tu ne peux plus voter.'];
         }
+        if ($me->role === 'comedien' && ($card = $e->get($game, 'comedian_role'))) {
+            $lines[] = ['role' => $card, 'text' => 'Cette nuit, tu joues : '.config("loupgarou.roles.$card.label").'.'];
+        }
         if ($me->role === 'sorciere') {
             $witch = $e->get($game, 'witch');
             $lines[] = ['role' => 'sorciere', 'text' => 'Potion de vie : '.($witch['life'] ? 'disponible' : 'utilisée').' · potion de mort : '.($witch['death'] ? 'disponible' : 'utilisée').'.'];
@@ -791,13 +824,13 @@ class GameView
         }
 
         // Historique des visions de la voyante / du renard.
-        if (in_array($me->role, ['voyante', 'renard'], true)) {
-            GameAction::where('game_id', $game->id)->where('game_player_id', $me->id)->where('step', $me->role)
+        if (in_array($me->role, ['voyante', 'renard', 'comedien'], true)) {
+            GameAction::where('game_id', $game->id)->where('game_player_id', $me->id)->whereIn('step', ['voyante', 'renard'])
                 ->orderBy('night')->get()
-                ->each(function (GameAction $a) use (&$lines, $game, $e, $me) {
-                    $lines[] = $me->role === 'voyante'
+                ->each(function (GameAction $a) use (&$lines, $game, $e) {
+                    $lines[] = $a->step === 'voyante'
                         ? ['role' => 'voyante', 'text' => "Nuit {$a->night} : ".$e->label($game, $a->target_id).' est '.config("loupgarou.roles.{$a->data['role']}.label").'.']
-                        : ['role' => 'renard', 'text' => "Nuit {$a->night} : groupe de ".$e->label($game, $a->target_id).' → '.($a->data['wolf'] ? 'au moins un loup' : 'aucun loup').'.'];
+                        : ['role' => 'renard', 'text' => "Nuit {$a->night} : ".$this->names($game, $a->data['targets'] ?? [$a->target_id]).' → '.($a->data['wolf'] ? 'au moins un loup' : 'aucun loup').'.'];
                 });
         }
 

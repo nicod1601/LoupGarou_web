@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Services\Composition;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreGameRequest extends FormRequest
 {
@@ -21,6 +23,9 @@ class StoreGameRequest extends FormRequest
             'creator_plays' => ['nullable', 'boolean'],
             'ghost_mode' => ['nullable', 'boolean'],
             'table_mode' => ['nullable', 'boolean'],
+            'reveal_dead_roles' => ['nullable', 'boolean'],
+            'comedian_cards' => ['nullable', 'array', 'max:3'],
+            'comedian_cards.*' => [Rule::in(config('loupgarou.comedian_cards'))],
             'roles' => ['required', 'array'],
             'roles.*' => ['nullable', 'integer', 'min:0', 'max:'.$max],
         ];
@@ -33,17 +38,6 @@ class StoreGameRequest extends FormRequest
                 return;
             }
 
-            $known = config('loupgarou.roles');
-            $roles = collect($this->input('roles', []));
-
-            if ($roles->keys()->diff(array_keys($known))->isNotEmpty()) {
-                $validator->errors()->add('roles', 'Rôle inconnu.');
-
-                return;
-            }
-
-            $counts = $roles->map(fn ($n) => (int) $n)->filter(fn ($n) => $n > 0);
-
             // En mode Table, le maître du jeu est dans la pièce et parle à voix haute.
             if ($this->boolean('table_mode') && $this->boolean('auto_master')) {
                 $validator->errors()->add('table_mode', 'Le mode Table se joue avec un maître du jeu humain, pas avec le maître automatique.');
@@ -51,66 +45,22 @@ class StoreGameRequest extends FormRequest
                 return;
             }
 
-            // Ces rôles se jouent à la voix, avec un maître humain : pas en mode automatique.
-            if ($this->boolean('auto_master')) {
-                $manual = $counts->keys()->intersect(config('loupgarou.manual_roles'));
-                if ($manual->isNotEmpty()) {
-                    $labels = $manual->map(fn ($key) => $known[$key]['label'])->implode(', ');
-                    $validator->errors()->add('roles', "Avec le maître du jeu automatique, ces rôles ne sont pas disponibles : $labels.");
+            $error = app(Composition::class)->error(
+                (array) $this->input('roles', []),
+                (int) $this->input('max_players'),
+                $this->boolean('auto_master'),
+            );
 
-                    return;
-                }
-            }
-
-            // Limites propres à chaque rôle (ex. une seule voyante, 3 frères).
-            foreach ($counts as $key => $n) {
-                $label = $known[$key]['label'];
-                $maxFor = $known[$key]['max'] ?? null;
-                $step = $known[$key]['step'] ?? 1;
-
-                if ($maxFor !== null && $n > $maxFor) {
-                    $validator->errors()->add('roles', "$label : $maxFor maximum par partie.");
-
-                    return;
-                }
-                if ($step > 1 && $n % $step !== 0) {
-                    $validator->errors()->add('roles', "$label : le nombre doit être un multiple de $step.");
-
-                    return;
-                }
-            }
-
-            $total = $counts->sum();
-            $max = (int) $this->input('max_players');
-
-            if ($total !== $max) {
-                $validator->errors()->add(
-                    'roles',
-                    "Le total des rôles ($total) doit être égal au nombre de places ($max)."
-                );
-
-                return;
-            }
-
-            $wolves = $counts->only(
-                collect($known)->where('team', 'loups')->keys()->all()
-            )->sum();
-
-            if ($wolves < 1) {
-                $validator->errors()->add('roles', 'Il faut au moins un loup-garou.');
-            } elseif ($wolves >= $total) {
-                $validator->errors()->add('roles', 'Il faut aussi des rôles du village.');
+            if ($error) {
+                $validator->errors()->add('roles', $error);
             }
         }];
     }
 
-    /** @return array<int, array<string, int>> rôle => nombre, sans les zéros */
+    /** @return array<string, int> rôle => nombre, sans les zéros */
     public function roleCounts(): array
     {
-        return collect($this->validated('roles'))
-            ->map(fn ($n) => (int) $n)
-            ->filter(fn ($n) => $n > 0)
-            ->all();
+        return app(Composition::class)->counts($this->validated('roles'));
     }
 
     public function messages(): array
@@ -125,6 +75,7 @@ class StoreGameRequest extends FormRequest
             'max_players.integer' => 'Le nombre de places doit être un nombre entier.',
             'master_id.required' => 'Choisis le maître du jeu.',
             'master_id.exists' => 'Ce maître du jeu n\'existe pas.',
+            'comedian_cards.max' => 'Le comédien n\'a que trois cartes.',
             'roles.required' => 'Choisis les rôles de la partie.',
             'roles.*.integer' => 'Le nombre de chaque rôle doit être un entier.',
             'roles.*.min' => 'Le nombre de chaque rôle ne peut pas être négatif.',

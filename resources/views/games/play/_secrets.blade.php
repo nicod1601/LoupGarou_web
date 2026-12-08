@@ -8,7 +8,7 @@
             @foreach ($group['players'] as $gp)
                 <li @class(['flex items-center gap-2', 'text-label line-through' => ! $gp->is_alive])>
                     <span class="seat-number seat-number-sm">{{ $gp->number }}</span>
-                    <span class="min-w-0 truncate">{{ $gp->user->pseudo }}</span>
+                    <span class="min-w-0 truncate">{{ $gp->display_name }}</span>
                     <span class="shrink-0 text-xs text-label">{{ $gp->role_label }}</span>
                 </li>
             @endforeach

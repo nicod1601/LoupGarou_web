@@ -87,6 +87,46 @@ if (form) {
     }
 }
 
+// Liste des parties : nouvelles parties, places prises et états apparaissent sans recharger la page.
+const gameList = document.querySelector('[data-live-list]');
+if (gameList) {
+    let loading = false;
+    const refreshList = async () => {
+        if (document.visibilityState !== 'visible' || loading) {
+            return;
+        }
+        loading = true;
+        try {
+            const response = await fetch(window.location.href, { headers: { Accept: 'text/html' }, credentials: 'same-origin' });
+            // Redirigé : la session a expiré, on recharge pour arriver sur la page de connexion.
+            if (response.redirected || response.status === 401) {
+                window.location.reload();
+
+                return;
+            }
+            if (!response.ok) {
+                return;
+            }
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const fresh = page.querySelector('[data-live-list]');
+            if (fresh && fresh.innerHTML !== gameList.innerHTML) {
+                // Le lien qui avait le focus le garde (navigation au clavier).
+                const focused = gameList.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+                gameList.innerHTML = fresh.innerHTML;
+                if (focused) {
+                    gameList.querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
+                }
+            }
+        } catch (error) {
+            // Réseau coupé : on réessaiera au prochain tour.
+        } finally {
+            loading = false;
+        }
+    };
+    setInterval(refreshList, 4000);
+    document.addEventListener('visibilitychange', refreshList);
+}
+
 // Écran de partie : se met à jour tout seul, mais seulement quand son contenu change
 // (pas de rechargement de page : une sélection en cours n'est pas perdue).
 const live = document.querySelector('[data-live]');
@@ -505,7 +545,7 @@ if (live) {
         const picked = [...form.elements].filter((el) => el.matches('[data-seat-input]') && el.checked);
         choice.dataset.filled = String(picked.length > 0);
         choice.querySelector('[data-choice-text]').textContent = picked.length
-            ? picked.map((el) => el.dataset.label).join(' et ')
+            ? picked.map((el) => el.dataset.label).join(', ').replace(/, ([^,]*)$/, ' et $1')
             : choice.dataset.emptyText;
     };
     live.addEventListener('change', (event) => {
@@ -578,14 +618,23 @@ if (live) {
     };
     afterRender();
 
+    let polling = false;
     const poll = async () => {
-        if (document.visibilityState !== 'visible') {
+        // Une seule requête à la fois : une réponse en retard ne doit pas réafficher un ancien écran.
+        if (document.visibilityState !== 'visible' || polling) {
             return;
         }
+        polling = true;
         try {
             const response = await fetch(live.dataset.url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
             if (response.status === 401 || response.status === 419) {
                 window.location.reload();
+
+                return;
+            }
+            // La partie a été supprimée : retour à la liste.
+            if (response.status === 404) {
+                window.location.href = live.dataset.indexUrl;
 
                 return;
             }
@@ -610,6 +659,8 @@ if (live) {
             }
         } catch (error) {
             // Réseau coupé : on réessaiera au prochain tour.
+        } finally {
+            polling = false;
         }
     };
 

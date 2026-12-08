@@ -8,6 +8,12 @@
             </li>
         @endforeach
     </ul>
+    @if ($game->roles->contains('role', 'comedien'))
+        <p class="mt-3 text-xs text-label">
+            Cartes du comédien : {{ collect($game->comedian_cards)->map(fn ($card) => $rolesConfig[$card]['label'])->implode(', ') ?: 'tirées au sort au lancement' }}.
+        </p>
+    @endif
+    <p class="mt-3 text-xs text-label">{{ $game->reveal_dead_roles ? 'Le rôle des morts sera révélé.' : 'Les rôles restent cachés jusqu\'à la fin de la partie.' }}</p>
     <p class="mt-4 border-t border-contour-soft pt-3 text-xs text-label">
         Créée par {{ $game->creator->pseudo }}.
         @if ($game->isWaiting())

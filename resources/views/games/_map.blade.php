@@ -186,15 +186,15 @@
                 @if (isset($marks[$seat->id])) data-marks="{{ $marks[$seat->id] }}" @endif>
                 @if ($canPick)
                     <input type="{{ $pick['multi'] ? 'checkbox' : 'radio' }}" name="{{ $pick['name'] }}" value="{{ $seat->id }}"
-                           form="{{ $pick['form'] }}" class="sr-only" data-seat-input data-label="n°{{ $seat->number }} {{ $seat->user->pseudo }}"
+                           form="{{ $pick['form'] }}" class="sr-only" data-seat-input data-label="n°{{ $seat->number }} {{ $seat->display_name }}"
                            @if ($pick['multi']) data-max="{{ $pick['max'] }}" @endif
                            @checked(in_array($seat->id, $pick['selected'], true))>
                 @endif
                 <span class="house-plot">
                     <span class="house-number">{{ $seat->number }}</span>
-                    @if ($seat->user->avatar_url === $defaultAvatar)
+                    @if ($seat->avatar_url === $defaultAvatar)
                         {{-- Sans photo : la maison elle-même, fenêtre à la bougie (éteinte si l'habitant est mort). --}}
-                        <svg class="house-cottage" viewBox="0 0 48 48" role="img" aria-label="Maison de {{ $seat->user->pseudo }}">
+                        <svg class="house-cottage" viewBox="0 0 48 48" role="img" aria-label="Maison de {{ $seat->display_name }}">
                             <path d="M9 23 24 10l15 13v17H9z" fill="currentColor"/>
                             <path d="M6 24 24 8.5 42 24" fill="none" stroke="var(--color-contour)" stroke-width="2" stroke-linejoin="round"/>
                             <path d="M31 13v-4h4v7.5" fill="currentColor"/>
@@ -202,7 +202,7 @@
                             <path d="M24 25v9M19 29.5h10" stroke="currentColor" stroke-width="1.4"/>
                         </svg>
                     @else
-                        <img src="{{ $seat->user->avatar_url }}" alt="Avatar de {{ $seat->user->pseudo }}">
+                        <img src="{{ $seat->avatar_url }}" alt="Avatar de {{ $seat->display_name }}">
                     @endif
                     @unless ($seat->is_alive)
                         <x-icon name="grave" class="house-dead-sign" />
@@ -216,13 +216,13 @@
                     </svg>
                     @if ($notes && $seat->is_alive && ! $isMe)
                         <button type="button" class="seat-note" data-note-for="{{ $seat->id }}" data-empty="true"
-                                title="Ma note sur {{ $seat->user->pseudo }} (visible par moi seul)" aria-label="Note sur {{ $seat->user->pseudo }}">
+                                title="Ma note sur {{ $seat->display_name }} (visible par moi seul)" aria-label="Note sur {{ $seat->display_name }}">
                             <x-icon name="pencil" class="size-3.5" />
                         </button>
                     @endif
                 </span>
-                <span class="house-name" title="{{ $seat->user->pseudo }}">{{ $seat->user->pseudo }}{{ $isMe ? ' · toi' : '' }}</span>
-                @if ($seat->role && ($roleOf($seat) || ! $seat->is_alive))
+                <span class="house-name" title="{{ $seat->display_name }}">{{ $seat->display_name }}{{ $isMe ? ' · toi' : '' }}</span>
+                @if ($seat->role && $roleOf($seat))
                     <span class="house-role"><x-role-icon :role="$seat->role" class="size-4" />{{ $seat->role_label }}</span>
                 @endif
             </{{ $tag }}>

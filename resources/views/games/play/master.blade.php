@@ -14,7 +14,7 @@
                 <li class="flex items-center gap-3 rounded-[5px] border border-contour bg-sheet-2 px-3 py-2">
                     <span class="seat-number">{{ $notice['player']->number }}</span>
                     <div class="min-w-0 flex-1">
-                        <p class="truncate font-semibold">{{ $notice['player']->user->pseudo }}</p>
+                        <p class="truncate font-semibold">{{ $notice['player']->display_name }}</p>
                         <p class="text-xs text-lamp">{{ $notice['master'] }}</p>
                     </div>
                     <form method="POST" action="{{ route('games.master.touched', $game) }}">@csrf
@@ -36,12 +36,15 @@
             <p class="mt-3 rounded-[5px] bg-ink/70 px-3 py-2.5 text-base italic leading-snug">« {{ $step['def']['wake'] }} »</p>
 
             <ul class="mt-4 space-y-2">
+                @if ($step['actors']->isEmpty())
+                    <li class="text-sm text-label">Personne ne joue ce rôle cette nuit : appelle-le quand même, puis passe à la suite.</li>
+                @endif
                 @foreach ($step['actors'] as $row)
                     @php $p = $row['player']; @endphp
                     <li class="flex items-center gap-3 rounded-[5px] border border-contour bg-sheet-2 px-3 py-2">
                         <x-role-icon :role="$p->role" class="size-9" />
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-semibold">n°{{ $p->number }} {{ $p->user->pseudo }}</p>
+                            <p class="truncate text-sm font-semibold">n°{{ $p->number }} {{ $p->display_name }}</p>
                             @if ($row['summary'])
                                 <p class="text-xs text-lamp">{{ $row['summary'] }}</p>
                             @endif
@@ -58,13 +61,13 @@
             </ul>
 
             @if ($step['key'] === 'loups')
-                <form method="POST" action="{{ route('games.master.victim', $game) }}" class="mt-4 space-y-2">
+                <form method="POST" action="{{ route('games.master.victim', $game) }}" data-form="victim-{{ $game->day_number }}" class="mt-4 space-y-2">
                     @csrf
                     <label for="forced-victim" class="label">Victime des loups</label>
                     <select id="forced-victim" name="player_id" class="input">
                         <option value="">Laisser les loups décider (tirage au sort si égalité)</option>
                         @foreach ($step['extra']['candidates'] as $c)
-                            <option value="{{ $c->id }}" @selected($step['extra']['forced'] === $c->id)>Imposer n°{{ $c->number }} {{ $c->user->pseudo }}</option>
+                            <option value="{{ $c->id }}" @selected($step['extra']['forced'] === $c->id)>Imposer n°{{ $c->number }} {{ $c->display_name }}</option>
                         @endforeach
                     </select>
                     <button class="btn w-full">Appliquer</button>
@@ -75,7 +78,7 @@
             @if ($step['key'] === 'sorciere')
                 <p class="mt-3 text-sm text-label">
                     Victime(s) montrée(s) à la sorcière :
-                    {{ $step['extra']['victims']->map(fn ($v) => 'n°'.$v->number.' '.$v->user->pseudo)->implode(', ') ?: 'personne' }}
+                    {{ $step['extra']['victims']->map(fn ($v) => 'n°'.$v->number.' '.$v->display_name)->implode(', ') ?: 'personne' }}
                     · potion de vie {{ $step['extra']['potions']['life'] ? 'dispo' : 'utilisée' }}
                     · potion de mort {{ $step['extra']['potions']['death'] ? 'dispo' : 'utilisée' }}.
                 </p>
@@ -111,7 +114,7 @@
                 @forelse ($m['vote']['tally'] as $row)
                     <li class="flex items-baseline justify-between gap-3">
                         <span class="font-display truncate font-bold uppercase leading-tight" style="font-size: {{ round(0.95 + 0.9 * $row['votes'] / $top, 2) }}rem">
-                            n°{{ $row['player']->number }} {{ $row['player']->user->pseudo }}
+                            n°{{ $row['player']->number }} {{ $row['player']->display_name }}
                             @if ($m['vote']['raven'] === $row['player']->id)<span class="text-xs font-normal normal-case text-label">(+2 du corbeau)</span>@endif
                         </span>
                         <span class="font-display tabular shrink-0 font-bold text-mark">{{ $row['votes'] }}</span>
@@ -125,9 +128,9 @@
                 <ul class="mt-2 divide-y divide-contour-soft">
                     @foreach ($m['vote']['voters'] as $v)
                         <li class="flex items-center justify-between gap-3 py-1.5">
-                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->user->pseudo }}</span>
+                            <span class="truncate">n°{{ $v['player']->number }} {{ $v['player']->display_name }}</span>
                             @if ($v['target_player'])
-                                <span class="shrink-0 text-lamp">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->user->pseudo }}</span>
+                                <span class="shrink-0 text-lamp">→ n°{{ $v['target_player']->number }} {{ $v['target_player']->display_name }}</span>
                             @else
                                 <span class="shrink-0 text-label">n'a pas voté</span>
                             @endif
@@ -147,7 +150,7 @@
                 @foreach ($m['tie'] as $p)
                     <form method="POST" action="{{ route('games.master.tie', $game) }}">@csrf
                         <input type="hidden" name="player_id" value="{{ $p->id }}">
-                        <button class="btn btn-danger w-full">Éliminer n°{{ $p->number }} {{ $p->user->pseudo }}</button>
+                        <button class="btn btn-danger w-full">Éliminer n°{{ $p->number }} {{ $p->display_name }}</button>
                     </form>
                 @endforeach
                 <form method="POST" action="{{ route('games.master.tie', $game) }}">@csrf
@@ -159,7 +162,7 @@
             <h2 class="prompt-title flex items-center gap-2"><x-icon name="bow" class="size-6 text-lamp" />Le chasseur tire</h2>
             <p class="prompt-help">
                 {{ $m['say'] }}
-                @if ($m['hunter']) (n°{{ $m['hunter']->number }} {{ $m['hunter']->user->pseudo }}) @endif
+                @if ($m['hunter']) (n°{{ $m['hunter']->number }} {{ $m['hunter']->display_name }}) @endif
             </p>
             <form method="POST" action="{{ route('games.master.hunter', $game) }}" class="mt-4">@csrf
                 <button class="btn w-full">Le chasseur ne tire pas</button>

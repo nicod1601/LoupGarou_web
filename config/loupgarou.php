@@ -187,7 +187,7 @@ return [
             'label' => 'Renard',
             'team' => 'village',
             'image' => 'images/roles/renard.svg',
-            'description' => 'Flaire un groupe de 3 joueurs : y a-t-il au moins un loup ?',
+            'description' => 'Choisit 3 joueurs : y a-t-il au moins un loup parmi eux ? Sinon, il perd son pouvoir.',
             'default' => 0,
             'max' => 1,
             'step' => 1,
@@ -223,7 +223,7 @@ return [
             'label' => 'Comédien',
             'team' => 'village',
             'image' => 'images/roles/comedien.svg',
-            'description' => 'Chaque nuit, peut jouer l\'un des rôles tirés par le maître du jeu.',
+            'description' => 'Trois cartes de rôle sont posées. Chaque nuit, il peut en jouer une, qui est ensuite défaussée.',
             'default' => 0,
             'max' => 1,
             'step' => 1,
@@ -303,8 +303,11 @@ return [
      */
     'touch_steps' => ['amoureux'],
 
+    // Rôles qui peuvent faire partie des trois cartes du comédien (pouvoirs de nuit du village).
+    'comedian_cards' => ['voyante', 'salvateur', 'renard', 'sorciere', 'corbeau'],
+
     'manual_roles' => [
-        'petite_fille', 'servante_devouee', 'juge_begue', 'chevalier_epee_rouillee', 'comedien',
+        'petite_fille', 'servante_devouee', 'juge_begue', 'chevalier_epee_rouillee',
     ],
 
     /*
@@ -312,7 +315,7 @@ return [
      *
      * actors : clé d'un rôle, ou 'wolves' (tous les loups vivants) / 'lovers' (les amoureux)
      * when   : 'first' (nuit 1 seulement), 'even' (nuits paires) ou 'any'
-     * kind   : pick_one | pick_two | wolves | camp | infect | witch | info
+     * kind   : pick_one | pick_two | pick_three | wolves | camp | infect | witch | role_card | info
      * power  : pouvoir du village, perdu à la mort de l'ancien lynché
      * optional : le joueur peut choisir de ne rien faire (bouton « Ne rien faire »)
      */
@@ -345,7 +348,7 @@ return [
             'actors' => 'lovers', 'when' => 'first', 'kind' => 'info', 'requires' => 'cupidon',
             'name' => 'Les amoureux',
             'title' => 'Tu es amoureux',
-            'help' => 'Vous vous reconnaissez. Vous gagnez ensemble si vous êtes les derniers en vie.',
+            'help' => 'Votre couple passe avant votre camp : restez les deux derniers en vie pour gagner. Vous ne pouvez rien faire l\'un contre l\'autre.',
             'wake' => 'Les deux amoureux se réveillent et se reconnaissent en silence.',
             'sleep' => 'Les amoureux se rendorment.',
         ],
@@ -365,6 +368,14 @@ return [
             'wake' => 'Les deux sœurs se réveillent et se reconnaissent.',
             'sleep' => 'Les sœurs se rendorment.',
         ],
+        'comedien' => [
+            'actors' => 'comedien', 'when' => 'any', 'kind' => 'role_card', 'power' => true, 'optional' => true,
+            'name' => 'Comédien',
+            'title' => 'Quel rôle joues-tu cette nuit ?',
+            'help' => 'La carte choisie est utilisée cette nuit, à son tour, puis défaussée.',
+            'wake' => 'Le comédien se réveille et désigne la carte qu\'il va jouer cette nuit.',
+            'sleep' => 'Le comédien se rendort.',
+        ],
         'salvateur' => [
             'actors' => 'salvateur', 'when' => 'any', 'kind' => 'pick_one', 'power' => true,
             'name' => 'Salvateur',
@@ -382,11 +393,11 @@ return [
             'sleep' => 'La voyante se rendort.',
         ],
         'renard' => [
-            'actors' => 'renard', 'when' => 'any', 'kind' => 'pick_one', 'power' => true,
+            'actors' => 'renard', 'when' => 'any', 'kind' => 'pick_three', 'power' => true,
             'name' => 'Renard',
-            'title' => 'Flaire un groupe de trois joueurs',
-            'help' => 'Tu sauras s\'il y a un loup parmi le joueur choisi et ses deux voisins. Sans loup, tu perds ton pouvoir.',
-            'wake' => 'Le renard se réveille et désigne un joueur : le maître lui dit s\'il y a un loup parmi lui et ses voisins.',
+            'title' => 'Flaire trois joueurs',
+            'help' => 'Tu sauras s\'il y a un loup-garou parmi les trois joueurs choisis. S\'il n\'y en a aucun, tu perds ton pouvoir.',
+            'wake' => 'Le renard se réveille et désigne trois joueurs : il apprend s\'il y a un loup parmi eux.',
             'sleep' => 'Le renard se rendort.',
         ],
         'loups' => [
