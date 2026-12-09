@@ -89,6 +89,11 @@ class Game extends Model
         return $this->hasMany(GameAction::class);
     }
 
+    public function messages(): HasMany
+    {
+        return $this->hasMany(GameMessage::class);
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(GameEvent::class);

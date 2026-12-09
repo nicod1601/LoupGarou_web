@@ -40,6 +40,18 @@ return [
         'solo' => 'Solitaires',
     ],
 
+    // Tchat de la partie : un salon par groupe de joueurs qui se connaissent (voir App\Services\GameChat).
+    'chat' => [
+        'max_length' => 300,
+        'channels' => [
+            'village' => ['label' => 'Village', 'icon' => 'users'],
+            'loups' => ['label' => 'Loups', 'icon' => 'paw'],
+            'soeurs' => ['label' => 'Sœurs', 'icon' => 'users'],
+            'freres' => ['label' => 'Frères', 'icon' => 'users'],
+            'amoureux' => ['label' => 'Amoureux', 'icon' => 'heart'],
+        ],
+    ],
+
     'roles' => [
         'loup_garou' => [
             'label' => 'Loup-garou',

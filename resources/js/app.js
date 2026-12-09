@@ -667,3 +667,281 @@ if (live) {
     setInterval(poll, 3000);
     document.addEventListener('visibilitychange', poll);
 }
+
+// Tchat de la partie : un bouton flottant ouvre ou cache le panneau, avec un onglet par salon.
+// Il vit hors de l'écran de jeu (remplacé en bloc toutes les 3 secondes) pour ne jamais perdre un message en cours de frappe.
+const chat = document.querySelector('[data-chat]');
+if (chat) {
+    const toggle = chat.querySelector('[data-chat-toggle]');
+    const panel = chat.querySelector('[data-chat-panel]');
+    const tabs = chat.querySelector('[data-chat-tabs]');
+    const log = chat.querySelector('[data-chat-log]');
+    const badge = chat.querySelector('[data-chat-badge]');
+    const lock = chat.querySelector('[data-chat-lock]');
+    const failure = chat.querySelector('[data-chat-error]');
+    const form = chat.querySelector('[data-chat-form]');
+    const input = form.querySelector('input[name="body"]');
+    const channelField = form.querySelector('input[name="channel"]');
+
+    const messages = [];
+    const unread = {};
+    let channels = [];
+    let active = null;
+    let lastId = 0;
+    let isOpen = false;
+    let firstLoad = true;
+    let sending = false;
+    let polling = false;
+    let pollAgain = false;
+
+    // Le navigateur peut refuser le stockage (navigation privée) : le tchat marche sans.
+    const memory = {
+        read: () => {
+            try {
+                return window.localStorage.getItem('chat-open');
+            } catch (error) {
+                return null;
+            }
+        },
+        write: (value) => {
+            try {
+                window.localStorage.setItem('chat-open', value);
+            } catch (error) {
+                // Pas de mémoire : le panneau reviendra fermé.
+            }
+        },
+    };
+
+    const countLabel = (n) => (n > 9 ? '9+' : String(n));
+
+    const renderTabs = () => {
+        tabs.replaceChildren(...channels.map((channel) => {
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = 'chat-tab';
+            tab.dataset.channel = channel.key;
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', String(channel.key === active));
+            if (channel.locked) {
+                tab.dataset.locked = '1';
+            }
+            tab.append(channel.label);
+            if (unread[channel.key]) {
+                const count = document.createElement('span');
+                count.className = 'chat-count';
+                count.textContent = countLabel(unread[channel.key]);
+                tab.append(count);
+            }
+
+            return tab;
+        }));
+    };
+
+    const renderBadge = () => {
+        const total = Object.values(unread).reduce((sum, n) => sum + n, 0);
+        // Panneau ouvert, ce sont les onglets qui portent les compteurs.
+        badge.hidden = isOpen || total === 0;
+        badge.textContent = countLabel(total);
+    };
+
+    const renderComposer = () => {
+        const current = channels.find((channel) => channel.key === active);
+        const reason = current?.locked ?? null;
+        form.hidden = !current || Boolean(reason);
+        lock.hidden = !reason;
+        lock.querySelector('span').textContent = reason ?? '';
+        channelField.value = active ?? '';
+    };
+
+    const renderLog = (stick) => {
+        const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+        const items = messages.filter((message) => message.channel === active).map((message) => {
+            const item = document.createElement('li');
+            item.className = 'chat-msg';
+            item.dataset.mine = message.mine ? '1' : '0';
+
+            const meta = document.createElement('p');
+            meta.className = 'chat-meta';
+            const author = document.createElement('b');
+            author.textContent = message.mine ? 'Toi' : message.author;
+            const time = document.createElement('time');
+            time.textContent = new Date(message.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+            meta.append(author, time);
+
+            // textContent : un message n'est jamais interprété comme du HTML.
+            const body = document.createElement('p');
+            body.className = 'chat-body';
+            body.textContent = message.body;
+            item.append(meta, body);
+
+            return item;
+        });
+
+        if (items.length === 0) {
+            const empty = document.createElement('li');
+            empty.className = 'text-center text-sm text-label';
+            empty.textContent = 'Aucun message pour l\'instant.';
+            items.push(empty);
+        }
+        log.replaceChildren(...items);
+        if (stick || nearBottom) {
+            log.scrollTop = log.scrollHeight;
+        }
+    };
+
+    const select = (key) => {
+        active = key;
+        unread[key] = 0;
+        renderTabs();
+        renderComposer();
+        renderBadge();
+        renderLog(true);
+    };
+
+    const apply = (data) => {
+        if (!data.enabled) {
+            chat.hidden = true;
+
+            return;
+        }
+        chat.hidden = false;
+        channels = data.channels;
+
+        // Le salon affiché a disparu (les amoureux, la nuit) : retour au village.
+        let redraw = false;
+        if (!channels.some((channel) => channel.key === active)) {
+            active = channels[0]?.key ?? null;
+            redraw = true;
+        }
+
+        data.messages.forEach((message) => {
+            if (message.id <= lastId) {
+                return;
+            }
+            lastId = message.id;
+            messages.push(message);
+            if (message.channel === active) {
+                redraw = true;
+            }
+            // L'historique chargé à l'arrivée n'est pas « non lu ».
+            if (!firstLoad && !message.mine && !(isOpen && message.channel === active)) {
+                unread[message.channel] = (unread[message.channel] ?? 0) + 1;
+            }
+        });
+        if (messages.length > 400) {
+            messages.splice(0, messages.length - 400);
+        }
+        firstLoad = false;
+
+        renderTabs();
+        renderComposer();
+        renderBadge();
+        if (redraw) {
+            renderLog(false);
+        }
+    };
+
+    const poll = async () => {
+        if (document.visibilityState !== 'visible') {
+            return;
+        }
+        // Une seule requête à la fois ; un envoi pendant ce temps en demande une autre juste après.
+        if (polling) {
+            pollAgain = true;
+
+            return;
+        }
+        polling = true;
+        try {
+            const response = await fetch(`${chat.dataset.url}?after=${lastId}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (response.status === 404) {
+                chat.hidden = true;
+
+                return;
+            }
+            if (response.ok) {
+                apply(await response.json());
+            }
+        } catch (error) {
+            // Réseau coupé : on réessaiera au prochain tour.
+        } finally {
+            polling = false;
+            if (pollAgain) {
+                pollAgain = false;
+                poll();
+            }
+        }
+    };
+
+    const setOpen = (value) => {
+        isOpen = value;
+        panel.hidden = !value;
+        toggle.setAttribute('aria-expanded', String(value));
+        memory.write(value ? '1' : '0');
+        if (value && active) {
+            select(active);
+            poll();
+        } else {
+            renderBadge();
+        }
+    };
+
+    toggle.addEventListener('click', () => setOpen(!isOpen));
+    chat.querySelector('[data-chat-close]').addEventListener('click', () => {
+        setOpen(false);
+        toggle.focus();
+    });
+    chat.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && isOpen) {
+            setOpen(false);
+            toggle.focus();
+        }
+    });
+    tabs.addEventListener('click', (event) => {
+        const tab = event.target.closest('[data-channel]');
+        if (tab) {
+            select(tab.dataset.channel);
+        }
+    });
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (sending || input.value.trim() === '') {
+            return;
+        }
+        sending = true;
+        failure.hidden = true;
+        try {
+            const response = await fetch(chat.dataset.postUrl, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (response.status === 419) {
+                window.location.reload();
+
+                return;
+            }
+            if (response.ok) {
+                input.value = '';
+            } else {
+                const data = await response.json().catch(() => ({}));
+                failure.textContent = response.status === 429 ? 'Doucement : trop de messages à la suite.' : (data.message ?? 'Message non envoyé.');
+                failure.hidden = false;
+            }
+        } catch (error) {
+            failure.textContent = 'Message non envoyé : réseau indisponible.';
+            failure.hidden = false;
+        } finally {
+            sending = false;
+        }
+        poll();
+    });
+
+    // Plus rapide quand le panneau est ouvert ; le bouton garde son compteur à jour même fermé.
+    const loop = async () => {
+        await poll();
+        setTimeout(loop, isOpen ? 2000 : 5000);
+    };
+    document.addEventListener('visibilitychange', poll);
+    if (memory.read() === '1') {
+        setOpen(true);
+    }
+    loop();
+}

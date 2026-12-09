@@ -90,6 +90,9 @@ class GameController extends Controller
         return view('games.show', [
             'game' => $game,
             'html' => view('games.live', $screen)->render(),
+            // Le tchat est réservé aux participants (le mode Table n'en a pas) ; la page demande ensuite
+            // au serveur s'il est ouvert, la partie pouvant commencer pendant qu'elle est affichée.
+            'chat' => ! $game->table_mode && ($game->isMaster($request->user()) || $game->hasPlayer($request->user())),
         ]);
     }
 

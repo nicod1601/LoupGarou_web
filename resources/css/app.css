@@ -227,6 +227,64 @@
         @apply border-mark/50 bg-mark/10 text-paper;
     }
 
+    /* ----- Tchat de la partie (bouton flottant et panneau) ----- */
+    .chat {
+        @apply fixed right-3 z-30 flex flex-col items-end gap-2 sm:right-5;
+        bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    }
+    .chat-toggle {
+        @apply shadow-lg;
+    }
+    .chat-panel {
+        @apply flex w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[5px] border border-contour bg-sheet;
+        height: min(30rem, 62dvh);
+        box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+    }
+    .chat-head {
+        @apply flex items-stretch border-b border-contour-soft bg-sheet-2;
+    }
+    .chat-tabs {
+        @apply flex min-w-0 flex-1 overflow-x-auto;
+        scrollbar-width: none;
+    }
+    .chat-tab {
+        @apply font-display inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-3 text-[0.85rem] font-semibold uppercase tracking-[0.05em] text-label transition hover:text-paper aria-selected:border-lamp aria-selected:text-lamp;
+    }
+    .chat-tab[data-locked='1'] {
+        @apply opacity-65;
+    }
+    .chat-count {
+        @apply font-display rounded-full bg-mark px-1.5 text-[0.7rem] font-bold leading-4 text-ink;
+    }
+    .chat-log {
+        @apply min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-sm;
+        overscroll-behavior: contain;
+    }
+    .chat-msg {
+        @apply max-w-[90%] rounded-[5px] border border-contour-soft bg-sheet-2 px-3 py-2;
+    }
+    .chat-msg[data-mine='1'] {
+        @apply ml-auto border-lamp/40 bg-lamp/10;
+    }
+    .chat-meta {
+        @apply mb-0.5 flex items-baseline justify-between gap-3 text-[0.72rem] text-label;
+    }
+    .chat-meta b {
+        @apply truncate font-semibold;
+    }
+    .chat-body {
+        overflow-wrap: anywhere;
+    }
+    .chat-lock {
+        @apply flex items-start gap-2 border-t border-contour-soft bg-ink px-3 py-3 text-sm text-label;
+    }
+    .chat-form {
+        @apply flex gap-2 border-t border-contour-soft p-2.5;
+    }
+    .chat-error {
+        @apply border-t border-mark/40 bg-mark/10 px-3 py-2 text-sm text-mark;
+    }
+
     /* ----- Numéro de place : pastille de carte ----- */
     .seat-number {
         @apply font-display tabular inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full border border-lamp/70 bg-ink px-1.5 text-sm font-bold text-lamp;

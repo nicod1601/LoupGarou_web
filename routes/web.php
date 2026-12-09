@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\GameChatController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\GameFlowController;
 use App\Http\Controllers\GameSetupController;
@@ -44,6 +45,9 @@ Route::middleware('auth')->group(function () {
 
     // Déroulement de la partie.
     Route::get('/parties/{game}/etat', [GameFlowController::class, 'state'])->name('games.state');
+    // Tchat de la partie (lecture régulière et envoi, limités pour éviter le spam).
+    Route::get('/parties/{game}/tchat', [GameChatController::class, 'index'])->middleware('throttle:150,1')->name('games.chat');
+    Route::post('/parties/{game}/tchat', [GameChatController::class, 'store'])->middleware('throttle:20,1')->name('games.chat.store');
     Route::post('/parties/{game}/jouer', [GameFlowController::class, 'play'])->name('games.play');
 
     Route::prefix('/parties/{game}/maitre')->name('games.master.')->group(function () {
